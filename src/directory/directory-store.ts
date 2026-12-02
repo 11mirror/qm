@@ -1,3 +1,4 @@
+import type { Tenant } from "../tenants/context.ts";
 import type { PrincipalType } from "../types.ts";
 
 export interface DirectoryMember {
@@ -69,16 +70,18 @@ export interface DirectoryStore {
     partial?: boolean,
   ): Promise<boolean>;
   list(): Promise<DirectoryMember[]>;
+  teammateName(tenant: Tenant, principalId: string): Promise<string | null>;
   listChannels(): Promise<DirectoryChannel[]>;
   getMany(principalIds: readonly string[]): Promise<Map<string, DirectoryMember>>;
   get(principalId: string): Promise<DirectoryMember | null>;
-  getBySlackId(slackId: string): Promise<DirectoryMember | null>;
+  getBySlackIds(slackIds: readonly string[]): Promise<Map<string, DirectoryMember>>;
   resolve(query: string): Promise<RecipientResolution>;
   resolveChannel(query: string): Promise<ChannelResolution>;
   channelMember(channelId: string, principalId: string): Promise<boolean>;
   channelMembership(channelId: string, principalId: string): Promise<boolean | undefined>;
   channelMemberships(channelIds: readonly string[], principalId: string): Promise<Map<string, ChannelMembershipFacts>>;
   channelMemberIds(channelId: string): Promise<string[] | undefined>;
+  rosterPrincipalIds(kind: "channel" | "group", id: string): Promise<string[]>;
   channelPrivacy(channelId: string): Promise<boolean | undefined>;
   rosterCoversAudience(channelId: string): Promise<boolean | undefined>;
   replaceGroups(
@@ -101,9 +104,7 @@ export interface DirectoryStore {
   tenantsForEmail?(email: string): Promise<SignInTenant[]>;
   tenantsForPrincipal?(principal: string): Promise<SignInTenant[]>;
   setAppHandle?(handle: string): Promise<"ok" | "taken" | "app_taken">;
-  tenantForAppHandle?(handle: string): Promise<string | undefined>;
   tenantForAppHost?(label: string): Promise<string | undefined>;
-  trustedClientFor?(tenant: string): Promise<{ clientId: string; clientSecret: string } | undefined>;
 }
 
 export const MAX_CANDIDATES = 10;

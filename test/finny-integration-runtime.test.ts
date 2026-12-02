@@ -26,15 +26,9 @@ test("restart reconstruction opens workers through real session syscalls as an a
     origin: { kind: "human" as const },
     deliveryTarget: "D1:100.1",
   };
-  const room = await sessions.getOrCreateByThread(
-    conversation.threadRef,
-    "dm",
-    scopeId,
-    undefined,
-    "slack",
-    undefined,
-    { context: sessionContextOf(request as OrchestratorInput) },
-  );
+  const room = await sessions.getOrCreateByThread(conversation.threadRef, "dm", scopeId, undefined, "slack", {
+    context: sessionContextOf(request as OrchestratorInput),
+  });
   await sessions.addParticipant(room.id, actor.id);
   const { run: parentRun } = await runs.enqueue({
     sessionId: room.threadRef,

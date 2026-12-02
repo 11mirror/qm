@@ -1,5 +1,6 @@
 import { xmlEscape } from "../util/message-tag.ts";
 import { safeChunks, safeCutIndex } from "./safe-cut.ts";
+import { boundTenant } from "../tenants/context.ts";
 import { perTenant } from "../tenants/cache.ts";
 export function escapeSlackText(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -81,6 +82,7 @@ const PLAIN_MENTION = new RegExp(
 );
 
 function armUserMentions(text: string, wrap: (armed: string) => string = (s) => s): string {
+  if (!boundTenant()) return text;
   const { idByName } = mentionIndex();
   if (!idByName.size || !text.includes("@")) return text;
   return text.replace(PLAIN_MENTION, (match, name: string) => {

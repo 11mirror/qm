@@ -1,0 +1,4 @@
+let failShareLoad = false;
+let rejectPatch: string | null = null;
+let releaseRuns: (() => void) | null = null;
+let holdRuns = false;

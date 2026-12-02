@@ -41,7 +41,6 @@ function parseRecord(v: unknown): Omit<EgressAuditRecord, "ts"> | null {
 
 async function ingestEgressAudit(ctx: ApiCtx): Promise<void> {
   const { res, deps, body } = ctx;
-  if (!deps.egressAudit) return sendJson(res, 501, { error: "not_configured", message: "no egress audit sink wired" });
   const records = (body as { records?: unknown })?.records;
   if (!Array.isArray(records) || records.length === 0 || records.length > MAX_BATCH) {
     return sendJson(res, 400, {
@@ -50,7 +49,7 @@ async function ingestEgressAudit(ctx: ApiCtx): Promise<void> {
     });
   }
   const boot = bootTenant();
-  const lookup = deps.sessions?.tenantLookup;
+  const lookup = deps.sessions.tenantLookup;
   const byTenant = new Map<string, Array<Omit<EgressAuditRecord, "ts">>>();
   for (const raw of records) {
     const parsed = parseRecord(raw);

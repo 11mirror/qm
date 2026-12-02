@@ -1,8 +1,8 @@
-import { test, before } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPostgresDeliveryStore } from "../src/delivery/postgres-delivery-store.ts";
-import { currentTenant } from "../src/tenants/context.ts";
-import { testDatabaseUrl } from "./support/test-database.ts";
+import { currentTenant, withTenant } from "../src/tenants/context.ts";
+import type { Delivery } from "../src/types.ts";
 import {
   exerciseDeliveryExpiry,
   exerciseDeliveryExpiryRevive,
@@ -12,15 +12,6 @@ import {
 
 const URL = process.env.DATABASE_URL;
 const skip = URL ? false : "set DATABASE_URL (a Postgres) to run the Postgres delivery-store tests";
-
-before(async () => {
-  if (!URL) return;
-  const pg = (await import("pg")).default;
-  const p = new pg.Pool({ connectionString: URL });
-  await p.query("DROP TABLE IF EXISTS qm_schema_migrations CASCADE");
-  await p.query("DROP TABLE IF EXISTS deliveries CASCADE");
-  await p.end();
-});
 
 test("pg delivery store: idempotent enqueue, pending-by-type, ack, get", { skip }, async () => {
   await exerciseDeliveryStore(createPostgresDeliveryStore(URL!));
@@ -40,47 +31,6 @@ test("pg delivery store: recovered reply text is safe to persist and retry", { s
   assert.equal(duplicate.id, queued.id);
   assert.equal(duplicate.text, queued.text);
   await store.ack(queued.id, Date.now());
-});
-
-test("pg delivery tenancy upgrade preserves an existing Finny delivery reference", { skip }, async () => {
-  const url = testDatabaseUrl();
-  const pg = (await import("pg")).default;
-  const pool = new pg.Pool({ connectionString: url });
-  await pool.query(`CREATE TABLE deliveries(
-    id TEXT PRIMARY KEY,
-    idempotency_key TEXT NOT NULL UNIQUE,
-    destination JSONB NOT NULL,
-    text TEXT NOT NULL,
-    created_at BIGINT NOT NULL,
-    delivered_at BIGINT
-  )`);
-  await pool.query(`CREATE TABLE finny_results(
-    id TEXT PRIMARY KEY,
-    delivery_id TEXT UNIQUE,
-    CONSTRAINT finny_results_delivery_fk FOREIGN KEY(delivery_id) REFERENCES deliveries(id)
-  )`);
-  await pool.query(
-    `INSERT INTO deliveries(id,idempotency_key,destination,text,created_at)
-     VALUES('delivery-1','finny-result:result-1','{"type":"slack","target":"C1"}','result',1)`,
-  );
-  await pool.query("INSERT INTO finny_results(id,delivery_id) VALUES('result-1','delivery-1')");
-  await pool.end();
-
-  const store = createPostgresDeliveryStore(url);
-  assert.equal((await store.get("delivery-1"))?.text, "result");
-  const inspect = new pg.Pool({ connectionString: url });
-  const keys = await inspect.query<{ columns: string }>(
-    `SELECT string_agg(att.attname, ',' ORDER BY key.ordinality) AS columns
-       FROM pg_constraint con
-       CROSS JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS key(attnum, ordinality)
-       JOIN pg_attribute att ON att.attrelid=con.conrelid AND att.attnum=key.attnum
-      WHERE con.conrelid='deliveries'::regclass AND con.contype='p'
-      GROUP BY con.oid`,
-  );
-  assert.deepEqual(keys.rows, [{ columns: "tenant_id,id" }]);
-  const finnyFk = await inspect.query("SELECT 1 FROM pg_constraint WHERE conname='finny_results_delivery_fk'");
-  assert.equal(finnyFk.rowCount, 0);
-  await inspect.end();
 });
 
 test("pg delivery store: the queue survives across store instances (deploy/multi-instance)", { skip }, async () => {
@@ -131,6 +81,28 @@ test(
     await oldTask.ack(queued.id, 111);
   },
 );
+
+test("pg delivery store: one target's same-millisecond rows are claimed in creation order", { skip }, async (t) => {
+  const store = createPostgresDeliveryStore(URL!);
+  const enqueue = (i: number, text: string) =>
+    store.enqueue({ destination: { type: "webhook", target: `tie-${i}` }, text, idempotencyKey: `tie-${i}-${text}` });
+  for (let i = 0; i < 20; i += 2) await enqueue(i, "second");
+  await createPostgresDeliveryStore(URL!, { maxAgeMs: 0 }).claimDue("webhook", 60_000);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  for (let i = 0; i < 20; i++) for (const text of ["first", "second"]) await enqueue(i, text);
+  t.mock.restoreAll();
+  const sent = new Map<string, string[]>();
+  const send = async (d: Delivery) => {
+    sent.set(d.destination.target, [...(sent.get(d.destination.target) ?? []), d.text]);
+    await store.ack(d.id, now);
+  };
+  const head = (i: number) =>
+    withTenant(currentTenant(), (tenant) => store.claimHead(tenant, "webhook", `tie-${i}`, 60_000));
+  for (let i = 0; i < 20; i++) if (i % 4 < 2) for (let h; (h = await head(i));) await send(h.delivery);
+  for (let rows; (rows = await store.claimDue("webhook", 60_000)).length;) for (const d of rows) await send(d);
+  assert.deepEqual(new Set([...sent.values()].map(String)), new Set(["first,second"]));
+});
 
 test("pg delivery store: undelivered rows expire after the TTL instead of clogging the queue", { skip }, async () => {
   await exerciseDeliveryExpiry((opts) => createPostgresDeliveryStore(URL!, opts));

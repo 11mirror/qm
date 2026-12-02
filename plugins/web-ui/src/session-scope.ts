@@ -4,6 +4,7 @@ import { api } from "./core-bridge";
 import { closeFormMenus, toggleFormMenu } from "./ui";
 import { icon } from "./icons";
 import { tip } from "./tooltip";
+import { fireAndForgetMark } from "./fire-and-forget";
 
 export interface ScopedSessionInfo {
   scopeId: string;
@@ -81,6 +82,7 @@ export interface SessionTopbarOpts {
   parent?: { title: string; onClick: () => void } | null;
   fork?: { title: string; onClick?: (() => void) | null } | null;
   persona?: TemplateResult | typeof nothing;
+  fireAndForget?: boolean;
   onTitle?: (() => void) | null;
   onCrumb?: (() => void) | null;
   onTool: (tool: SessionTool) => void;
@@ -120,7 +122,7 @@ export function sessionTopbarTpl(o: SessionTopbarOpts): TemplateResult {
           </button>`
         : nothing
     }
-    ${o.persona ?? nothing}
+    ${o.persona ?? nothing} ${o.fireAndForget ? fireAndForgetMark() : nothing}
   `;
   const tool = (t: SessionTool, glyph: Parameters<typeof icon>[0], hint: string) => {
     const count = t === "crons" || t === "apps" ? (o.toolCount?.(t) ?? null) : null;
@@ -182,7 +184,7 @@ export function sessionTopbarTpl(o: SessionTopbarOpts): TemplateResult {
         ${tool("skills", Box, "Skills")} ${tool("memory", Brain, "Memory")}
         ${tool("keychain", KeyRound, "Your keychain")}
       </div>
-      <div class="topbar-actions form-menu-control session-tools-more" data-align="right" data-drop="down">
+      <div class="topbar-actions menu-control form-menu-control session-tools-more" data-align="right" data-drop="down">
         <button
           class="icon-btn menu-button session-tools-more-btn"
           type="button"

@@ -1,20 +1,9 @@
-import { test, before } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPostgresDirectoryStore } from "../src/directory/postgres-directory-store.ts";
 
 const URL = process.env.DATABASE_URL;
 const skip = URL ? false : "set DATABASE_URL (a Postgres) to run the Postgres directory-store tests";
-
-before(async () => {
-  if (!URL) return;
-  const pg = (await import("pg")).default;
-  const p = new pg.Pool({ connectionString: URL });
-  await p.query("DROP TABLE IF EXISTS qm_schema_migrations CASCADE");
-  await p.query(
-    "DROP TABLE IF EXISTS directory_members, directory_channels, directory_channel_members, directory_groups, directory_group_members, directory_sync, directory_meta CASCADE",
-  );
-  await p.end();
-});
 
 const seed = async (store: ReturnType<typeof createPostgresDirectoryStore>) => {
   await store.replace([
@@ -98,9 +87,10 @@ test("pg directory: slackId round-trips through replace → get/list/resolve; a 
   assert.equal((await store.get("eve@acme.com"))?.avatarUrl, "https://avatars.slack-edge.com/eve.png");
   assert.equal((await store.get("U5"))?.slackId, undefined);
   assert.equal((await store.list()).find((m) => m.principalId === "eve@acme.com")?.slackId, "U9");
-  assert.equal((await store.getBySlackId("U9"))?.principalId, "eve@acme.com");
-  assert.equal((await store.getBySlackId("U5"))?.principalId, "U5");
-  assert.equal(await store.getBySlackId("Eve"), null);
+  assert.deepEqual(
+    Object.fromEntries([...(await store.getBySlackIds(["U9", "U5", "Eve"]))].map(([id, m]) => [id, m.principalId])),
+    { U9: "eve@acme.com", U5: "U5" },
+  );
   const r = await store.resolve("Eve");
   assert.equal(r.kind === "one" && r.member.slackId, "U9");
 
@@ -197,6 +187,9 @@ test(
       ["U-carol"],
     );
 
+    assert.deepEqual(await store.rosterPrincipalIds("channel", "C-sec"), ["U-carol"]);
+    assert.deepEqual(await store.rosterPrincipalIds("channel", "C-other"), []);
+
     await store.replaceChannels([{ channelId: "C-sec", name: "secret", isPrivate: true }]);
     assert.equal(await store.channelMember("C-sec", "U-carol"), true);
 
@@ -256,6 +249,7 @@ test(
       ["U-alice", "U-carol", "U-sam"],
     );
     assert.deepEqual(await store.listGroupsFor("U-sam"), ["G-1"]);
+    assert.deepEqual((await store.rosterPrincipalIds("group", "G-1")).sort(), ["U-alice", "U-carol", "U-sam"]);
 
     const direct = (await freshPg(URL!)).query;
     const t0 = await direct("SELECT groups_hash FROM directory_sync WHERE org_id = $1", ["default-org"]);
@@ -527,6 +521,8 @@ test("pg directory: room membership follows a person's linked identities", { ski
   installPrincipalLinks({
     canonical: (key) => (key === "slack-person@example.com" ? "web-person" : undefined),
     aliases: (key) => (key === "web-person" ? ["Slack-Person@Example.com"] : []),
+    userId: () => undefined,
+    claim: () => {},
   });
   try {
     assert.equal(await store.channelMembership("C-linked", "web-person"), true);

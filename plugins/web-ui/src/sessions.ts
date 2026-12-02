@@ -89,8 +89,9 @@ import {
   type ChatBrowseStatus,
 } from "./session-list";
 import { tip } from "./tooltip";
-import { chatWithPersonaId, personaEditable, personaGlyph, personaSeeds, viewPersona } from "./personas";
+import { chatWithPersonaId, personaEditable, personaGlyph, personaName, personaSeeds, viewPersona } from "./personas";
 import { errMessage, swallow, swallowAs } from "../../chassis/src/errors";
+import { UNLISTED_SESSION_SURFACES } from "../../chassis/src/session-surfaces.ts";
 import { copyText, menuSelect, relTime, sheenLabel, workingWave } from "./ui";
 import { chatSurfaceMark } from "./surface-mark";
 import { icon } from "./icons";
@@ -125,7 +126,8 @@ import {
   splitInterceptsOpen,
   splitState,
 } from "./split";
-import { liveTurnThreadRef } from "./working-dot";
+import { liveTurnOf } from "./working-dot";
+import { fireAndForgetMark } from "./fire-and-forget";
 import { reportSessionSwitch } from "./browser-errors.ts";
 import { emptySelection, pruneSelection, selectionClick, type SessionSelection } from "./session-select";
 
@@ -184,7 +186,7 @@ function visibleRowOrder(): string[] {
     .filter(Boolean);
 }
 
-function storedFlag(key: string): boolean {
+export function storedFlag(key: string): boolean {
   try {
     return localStorage.getItem(key) === "1";
   } catch {
@@ -192,7 +194,7 @@ function storedFlag(key: string): boolean {
   }
 }
 
-function storeFlag(key: string, value: boolean): void {
+export function storeFlag(key: string, value: boolean): void {
   try {
     localStorage.setItem(key, value ? "1" : "0");
   } catch {
@@ -240,7 +242,10 @@ export function resetSessionsState(): void {
   sessionPatchVersions.clear();
   for (const t of treeRefreshes.values()) if (t.timer) clearTimeout(t.timer);
   treeRefreshes.clear();
-  unseenThreadParents.clear();
+  unseenThreadRows.clear();
+  if (listRefreshTimer) clearTimeout(listRefreshTimer);
+  listRefreshTimer = null;
+  listRefreshAt = 0;
   sessionsState.list = [];
   sessionsState.loaded = false;
   listCurrent = false;
@@ -278,7 +283,7 @@ export function resetSessionsState(): void {
 }
 
 function projectSeedsForRecents() {
-  return [...sidebarProjectSeeds(contextsState.list, sessionsState.groupByActivity), ...personaSeeds()];
+  return sidebarProjectSeeds(contextsState.list, sessionsState.groupByActivity, personaSeeds());
 }
 
 function recentItemActivity(item: RecentItem): number {
@@ -491,7 +496,7 @@ function recentItem(item: RecentItem, shownThreads: ReadonlySet<string>): Templa
   }
   const personaId = item.groupKind === "persona" ? item.scopeId.slice("persona:".length) : null;
   if (personaId) glyph = Bot;
-  let fallbackName = personaId ? "Persona" : "Project";
+  let fallbackName = personaId ? "Bot" : "Project";
   if (item.groupKind === "channel") fallbackName = "Channel";
   else if (item.groupKind === "group") fallbackName = "Group DM";
   const name = item.name ?? fallbackName;
@@ -503,7 +508,7 @@ function recentItem(item: RecentItem, shownThreads: ReadonlySet<string>): Templa
   return html`
     <section
       class="recent-project ${item.sessions.some(isActiveRow) ? "active" : ""}"
-      aria-label=${`${name} ${personaId ? "persona" : "project"}`}
+      aria-label=${`${name} ${personaId ? "bot" : "project"}`}
     >
       ${
         sessionsState.renamingId === menuKey
@@ -610,6 +615,18 @@ function toggleRecentProject(scopeId: string): void {
   renderList();
 }
 
+export function startTemporaryChat(): Conversation {
+  closeSidebarOnNarrowView();
+  const navigation = beginNavigation();
+  try {
+    const conv = mainConversation();
+    conv.newTemporaryChat();
+    return conv;
+  } finally {
+    if (endNavigation(navigation)) syncUrlFromState(null, "replace");
+  }
+}
+
 export function startNewChat(
   scopeId: string | null = null,
   name: string | null = null,
@@ -656,7 +673,7 @@ function personaMenuPopover(personaId: string): TemplateResult {
           viewPersona(personaId);
         }}
       >
-        ${icon(Bot, 15)}<span>View persona</span>
+        ${icon(Bot, 15)}<span>View bot</span>
       </button>
       ${
         personaEditable(personaId)
@@ -669,7 +686,7 @@ function personaMenuPopover(personaId: string): TemplateResult {
                 viewPersona(personaId, true);
               }}
             >
-              ${icon(Pencil, 15)}<span>Edit persona</span>
+              ${icon(Pencil, 15)}<span>Edit bot</span>
             </button>`
           : nothing
       }
@@ -924,18 +941,17 @@ export const syncWorkingPulse = (el?: Element): void => {
 function liveThreads(): ReadonlySet<string> {
   const live = new Set<string>();
   for (const conv of allConversations()) {
-    const ref = liveTurnThreadRef({
-      mountedThreadRef: conv.state.threadRef,
-      isStreaming: Boolean(conv.state.agent?.state.isStreaming),
-      pendingSend: conv.state.pendingSend,
-    });
+    const ref = liveTurnOf(conv.state);
     if (ref) live.add(ref);
   }
   return live;
 }
 
+export const workingMark = (): TemplateResult =>
+  html`<span class="working-mark" ${ref(syncWorkingPulse)}>${workingWave()}</span>`;
+
 function statusMarks(ind: RowIndicators): TemplateResult {
-  return html`${ind.working ? html`<span class="working-mark" ${ref(syncWorkingPulse)}>${workingWave()}</span>` : nothing}${
+  return html`${ind.working ? workingMark() : nothing}${
     ind.awaiting ? html`<span class="awaiting-dot" aria-label="Waiting for your reply"></span>` : nothing
   }`;
 }
@@ -1140,6 +1156,11 @@ function surfaceGlyph(s: CoreSession): TemplateResult | typeof nothing {
   return chatSurfaceMark(s, 12, "surface-glyph");
 }
 
+function personaRowGlyph(s: CoreSession): TemplateResult | typeof nothing {
+  if (!sessionsState.groupByActivity || !s.personaId) return nothing;
+  return html`<span class="surface-glyph" ${tip(personaName(s.personaId))}>${personaGlyph(s.personaId, 12)}</span>`;
+}
+
 function rowContext(s: CoreSession): string | null {
   let label = projectName(s.scopeId) ?? sharedContextLabel(s.scopeId, s.channelName ?? null);
   if (surfaceOf(s) === "chat") label = s.type === "group" ? groupDmText(s.channelName) : channelLabel(s);
@@ -1241,7 +1262,10 @@ function sessionRow(s: CoreSession, projectChild = false): TemplateResult {
         }}
       >
         <div class="title" aria-live="polite">
-          ${statusMarks(ind)}${surfaceGlyph(s)}<span class="tl" dir="auto">${titleContent}</span
+          ${statusMarks(ind)}${surfaceGlyph(s)}${personaRowGlyph(s)}${s.fireAndForget ? fireAndForgetMark() : nothing}<span
+            class="tl"
+            dir="auto"
+            >${titleContent}</span
           >${backgroundChip(s, ind)}${context ? html`<span class="row-context" ${tip(context)}>${context}</span>` : nothing}${unreadDot(s)}
         </div>
       </a>
@@ -1894,7 +1918,7 @@ export function sessionsReady(): Promise<void> {
   return sessionsState.loaded ? Promise.resolve() : listReady;
 }
 
-function openConversationIds(): string[] {
+export function openConversationIds(): string[] {
   const opening = sessionsState.openingKey ? [sessionsState.openingKey] : [];
   return [...opening, ...allConversations().flatMap((conv) => (conv.state.sessionId ? [conv.state.sessionId] : []))];
 }
@@ -2026,6 +2050,53 @@ async function runSessionsRefresh(
   }
 }
 
+const LIST_REFRESH_MS = 2_000;
+let listRefreshAt = 0;
+let listRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+const unseenThreadRows = new Map<string, Promise<CoreSession | null>>();
+
+export function scheduleSessionsRefresh(): void {
+  if (listRefreshTimer) return;
+  const run = (): void => {
+    listRefreshTimer = null;
+    listRefreshAt = Date.now();
+    void refreshSessions({ silent: true });
+  };
+  const wait = listRefreshAt + LIST_REFRESH_MS - Date.now();
+  if (wait <= 0) run();
+  else listRefreshTimer = setTimeout(run, wait);
+}
+
+export function refreshSessionsFor(threadRef: string): void {
+  if (sessionsState.list.some((row) => row.threadRef === threadRef)) return scheduleSessionsRefresh();
+  void unseenThreadRow(threadRef).then((row) => {
+    if (row && mayList(row)) scheduleSessionsRefresh();
+  });
+}
+
+function mayList(row: CoreSession): boolean {
+  if (row.parentSessionId || (row.surface && UNLISTED_SESSION_SURFACES.has(row.surface))) return false;
+  return !sessionsState.webOnly || row.surface === "web";
+}
+
+function unseenThreadRow(threadRef: string): Promise<CoreSession | null> {
+  const cached = unseenThreadRows.get(threadRef);
+  if (cached) return cached;
+  const lookup: Promise<CoreSession | null> = fetchSessionRow({ threadRef }).then(
+    (found) => {
+      if (!found) forgetUnseenThread(threadRef, lookup);
+      return found;
+    },
+    (e: unknown) => {
+      forgetUnseenThread(threadRef, lookup);
+      swallow("web-ui: look up unseen session", e);
+      return null;
+    },
+  );
+  unseenThreadRows.set(threadRef, lookup);
+  return lookup;
+}
+
 const TREE_REFRESH_MS = 2_000;
 const UNSEEN_THREAD_RETRY_MS = 30_000;
 type TreeRefresh = {
@@ -2037,34 +2108,17 @@ type TreeRefresh = {
   applied: number;
 };
 const treeRefreshes = new Map<string, TreeRefresh>();
-const unseenThreadParents = new Map<string, Promise<string | null>>();
 
 export function refreshTreesFor(threadRef: string): void {
   const row = sessionsState.list.find((s) => s.threadRef === threadRef);
   if (row) return refreshTreesFrom(row.id);
   if (!openConversationIds().length) return;
-  let parent = unseenThreadParents.get(threadRef);
-  if (!parent) {
-    const lookup = fetchSessionRow({ threadRef }).then(
-      (found) => {
-        if (!found) forgetUnseenThread(threadRef, lookup);
-        return found?.parentSessionId ?? null;
-      },
-      (e: unknown) => {
-        forgetUnseenThread(threadRef, lookup);
-        swallow("web-ui: look up subagent parent", e);
-        return null;
-      },
-    );
-    parent = lookup;
-    unseenThreadParents.set(threadRef, parent);
-  }
-  void parent.then((id) => id && refreshTreesFrom(id));
+  void unseenThreadRow(threadRef).then((found) => found?.parentSessionId && refreshTreesFrom(found.parentSessionId));
 }
 
-function forgetUnseenThread(threadRef: string, lookup: Promise<string | null>): void {
+function forgetUnseenThread(threadRef: string, lookup: Promise<CoreSession | null>): void {
   setTimeout(() => {
-    if (unseenThreadParents.get(threadRef) === lookup) unseenThreadParents.delete(threadRef);
+    if (unseenThreadRows.get(threadRef) === lookup) unseenThreadRows.delete(threadRef);
   }, UNSEEN_THREAD_RETRY_MS);
 }
 
@@ -2205,7 +2259,10 @@ export async function openSessionInto(
     }
     return true;
   }
-  if (s.id === conv.state.sessionId && !transcriptPrefetch) return true;
+  if (s.id === conv.state.sessionId && !transcriptPrefetch) {
+    conv.catchUp();
+    return true;
+  }
   const started = Date.now();
 
   refreshSessionsOnOpen();

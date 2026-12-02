@@ -1,13 +1,12 @@
 import { claimRows, type ClaimedRow } from "../tenants/claim.ts";
 import { randomUUID } from "node:crypto";
 import { createPgPool, withPgTransaction, type Rows } from "../persistence/pg-pool.ts";
-import { DIRECTORY_MIGRATIONS } from "../directory/postgres-directory-store.ts";
 import { foldPrincipalId } from "../directory/person.ts";
-import { ensureUserIn, USER_SCHEMA_MIGRATIONS } from "../identity/user-store.ts";
-import { SESSION_MIGRATIONS } from "../sessions/session-schema.ts";
+import { ensureUserIn } from "../identity/user-store.ts";
 import type { ScopeId } from "../types.ts";
 import type { ProjectIcon } from "../projects/project-store.ts";
 import type { PersonaRole } from "./persona-schema.ts";
+import type { Tenant } from "../tenants/context.ts";
 
 export interface Persona {
   id: string;
@@ -60,6 +59,8 @@ export class PersonaChannelPinned extends Error {
   }
 }
 
+export type PersonaSummary = Pick<Persona, "id" | "name" | "description">;
+
 export interface PersonaFields {
   name?: string;
   description?: string;
@@ -78,8 +79,10 @@ export interface PersonaStore {
   access(id: string): Promise<PersonaAccess[]>;
   replaceAccess(id: string, access: ReadonlyArray<PersonaAccessEntry>, by: string): Promise<void>;
   pinnedIn(channel: ScopeId): Promise<string | null>;
+  sharedGrantees(tenant: Tenant, id?: string): Promise<ScopeId[]>;
   roles(grantees: readonly ScopeId[], id?: string): Promise<Map<string, PersonaRole>>;
   listFor(grantees: readonly ScopeId[]): Promise<Array<Persona & { role: PersonaRole }>>;
+  summariesFor(tenant: Tenant, grantees: readonly ScopeId[]): Promise<PersonaSummary[]>;
   ownerGrants(): Promise<Array<{ personaId: string; scopeId: ScopeId }>>;
   addOwner(id: string, owner: ScopeId, by: string): Promise<void>;
 }
@@ -141,11 +144,8 @@ export class PersonaOwnerRequired extends Error {
 }
 
 export function createPostgresPersonaStore(connectionString: string, opts: { id?: () => string } = {}): PersonaStore {
-  const { q, pool } = createPgPool(connectionString, [
-    ...DIRECTORY_MIGRATIONS,
-    ...SESSION_MIGRATIONS,
-    ...USER_SCHEMA_MIGRATIONS,
-  ]);
+  const pg = createPgPool(connectionString);
+  const { q, pool } = pg;
   const nextId = opts.id ?? randomUUID;
   return {
     claimTenants: () => claimRows({ q }, "claim_persona_tenants"),
@@ -263,6 +263,15 @@ export function createPostgresPersonaStore(connectionString: string, opts: { id?
       const rows = await q("SELECT persona_id FROM persona_access WHERE grantee_scope_id = $1 AND pinned", [channel]);
       return (rows[0]?.persona_id as string | undefined) ?? null;
     },
+    async sharedGrantees(tenant, id) {
+      const rows = await pg.forTenant(tenant).q(
+        `SELECT DISTINCT grantee_scope_id FROM persona_access
+          WHERE tenant_id = $1 AND ($2::text IS NULL OR persona_id = $2)
+            AND (starts_with(grantee_scope_id, 'channel:') OR starts_with(grantee_scope_id, 'group:'))`,
+        [tenant.id, id ?? null],
+      );
+      return rows.map((r) => r.grantee_scope_id as ScopeId);
+    },
     async roles(grantees, id) {
       const rows = await q(
         `SELECT persona_id, ${BEST_ROLE} AS role FROM persona_access
@@ -282,6 +291,15 @@ export function createPostgresPersonaStore(connectionString: string, opts: { id?
         [[...new Set(grantees)]],
       );
       return rows.map((r) => ({ ...toPersona(r), role: r.role as PersonaRole }));
+    },
+    async summariesFor(tenant, grantees) {
+      const rows = await pg.forTenant(tenant).q(
+        `SELECT p.id, p.name, p.description
+           FROM (SELECT DISTINCT persona_id FROM persona_access WHERE tenant_id = $1 AND grantee_scope_id = ANY($2)) a
+           JOIN personas p ON p.tenant_id = $1 AND p.id = a.persona_id ORDER BY lower(p.name), p.id`,
+        [tenant.id, [...new Set(grantees)]],
+      );
+      return rows.map((r) => ({ id: r.id as string, name: r.name as string, description: r.description as string }));
     },
     async ownerGrants() {
       const rows = await q(

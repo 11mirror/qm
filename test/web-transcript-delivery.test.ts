@@ -15,10 +15,10 @@ import { createPostgresSessionStore } from "../src/sessions/postgres-session-sto
 import { testDatabaseUrl } from "./support/test-database.ts";
 import { randomUUID } from "node:crypto";
 import { createPostgresRunStore } from "../src/runs/postgres-run-store.ts";
-import { certifiedResultDelivery } from "../src/finny/certified-delivery.ts";
+import { personalScope } from "../src/types.ts";
 
 const THREAD = "web:alice@example.com:conv-1";
-const SCOPE = "personal:alice@example.com" as ScopeId;
+const SCOPE = personalScope("alice@example.com") as ScopeId;
 
 const cronProvenance = (over: Partial<DeliveryProvenance> = {}): DeliveryProvenance => ({
   trigger: "cron",
@@ -27,6 +27,7 @@ const cronProvenance = (over: Partial<DeliveryProvenance> = {}): DeliveryProvena
   sourceScopeId: SCOPE,
   sourceThreadRef: "agent:main:cron:c1",
   sourceSessionId: "cron-session",
+  sourceId: "c1",
   ...over,
 });
 
@@ -75,7 +76,7 @@ test("enqueue stays a plain insert; the drain writes the text durably before the
         variant: null,
         text: "Reminder: standup in 10 minutes",
         turnId: drained[0]!.id,
-        body: { via: "cron" },
+        body: { via: "cron", sourceId: "c1" },
       },
     ],
   );
@@ -83,6 +84,50 @@ test("enqueue stays a plain insert; the drain writes the text durably before the
   assert.equal(messages.at(-1)!.role, "user");
   assert.match(JSON.stringify(messages), /<message from=\\"agent\\" via=\\"cron\\">Reminder: standup in 10 minutes/);
   assert.doesNotMatch(JSON.stringify(messages), /toolCall|toolResult/);
+});
+
+test("a delivered post records the source's title and the id of the cron or webhook that sent it", async () => {
+  const { sessions, deliveries } = wired();
+  const session = await webSession(sessions);
+
+  await deliveries.enqueue({
+    destination: webDestination(),
+    text: "digest",
+    idempotencyKey: "agent:main:cron:c1:150",
+    provenance: cronProvenance({ fireKey: "agent:main:cron:c1:150", sourceTitle: " Gmail unread digest " }),
+  });
+  await deliveries.enqueue({
+    destination: webDestination(),
+    text: "hook fired",
+    idempotencyKey: "webhook:w1:1",
+    provenance: cronProvenance({
+      trigger: "webhook",
+      surface: "webhook",
+      fireKey: "webhook:w1:1",
+      sourceThreadRef: "webhook:w1:1",
+      sourceId: "w1",
+    }),
+  });
+  await deliveries.enqueue({
+    destination: webDestination(),
+    text: "monitor fired",
+    idempotencyKey: "monitor:m1:1",
+    provenance: cronProvenance({
+      trigger: "monitor",
+      surface: "monitor",
+      fireKey: "monitor:m1:1",
+      sourceThreadRef: "monitor:m1",
+      sourceId: undefined,
+    }),
+  });
+  await deliveries.pending("web");
+
+  const bodies = (await sessions.getItems(session.id)).map((e) => [e.text, e.body]);
+  assert.deepEqual(bodies.sort(), [
+    ["digest", { via: "cron", sourceTitle: "Gmail unread digest", sourceId: "c1" }],
+    ["hook fired", { via: "webhook", sourceId: "w1" }],
+    ["monitor fired", { via: "monitor" }],
+  ]);
 });
 
 test("the recorded entry renders through the transcript source", async () => {
@@ -103,61 +148,6 @@ test("the recorded entry renders through the transcript source", async () => {
     ["AgentMessage"],
   );
   assert.equal(projected[0]!.text, "cron reply body");
-});
-
-test("a certified web result survives reopening with figures and downloads", async () => {
-  const { sessions, deliveries } = wired();
-  const session = await webSession(sessions);
-  const delivery = certifiedResultDelivery(
-    {
-      id: "result-web-1",
-      scopeId: SCOPE,
-      schema: "finny.result.v1",
-      jobId: "job-web-1",
-      sopVersionId: "sop-1",
-      executionDigest: "execution-1",
-      artifact: {
-        fileId: "workbook-1",
-        sha256: "a".repeat(64),
-        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      },
-      summary: {
-        period: "2026-10-31",
-        currency: "INR",
-        metrics: [{ id: "open-ap", label: "Open AP", value: "123456.78", detailRefs: ["xlsx:Summary!B7"] }],
-        exceptions: [],
-        caveats: [],
-      },
-      auditAttemptId: "audit-1",
-      receipt: {
-        token: "signed-receipt",
-        payload: {
-          aud: "finny.final.delivery",
-          resultId: "result-web-1",
-          jobId: "job-web-1",
-          scopeId: SCOPE,
-          sopVersionId: "sop-1",
-          executionDigest: "execution-1",
-          artifactFileId: "workbook-1",
-          artifactSha256: "a".repeat(64),
-          auditAttemptId: "audit-1",
-          approvalRequestId: "approval-1",
-          approvalActorId: "alice@example.com",
-          originThreadRef: THREAD,
-          issuedAt: 1,
-        },
-      },
-      destination: { type: "web", target: THREAD },
-      createdAt: 1,
-    },
-    "https://qm.example.test",
-  );
-  await deliveries.enqueue(delivery);
-  await deliveries.pending("web");
-  const reopened = await sessions.getItems(session.id);
-  assert.match(reopened.at(-1)?.text ?? "", /123456\.78/);
-  assert.match(reopened.at(-1)?.text ?? "", /api\/files\/workbook-1\/content/);
-  assert.match(reopened.at(-1)?.text ?? "", /api\/finny\/results\/result-web-1/);
 });
 
 test("repeated drains and a restarted decorator never duplicate the transcript entry", async () => {
