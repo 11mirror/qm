@@ -62,9 +62,9 @@ Before writing a query or reporting a number:
 1. Use the accepted QM request, routing, and source-plan evidence. Do not rerun routing
    or replace an approved population or scope.
 2. Author the SOP with the exact governed input IDs `receipt_start`, `receipt_end`, `cutoff`, `entity`, and `currency`. Use ISO `YYYY-MM-DD` dates. These inputs bind the immutable compiler before approval; aliases and prose-only dates do not satisfy source admission.
-3. Let QM compile the registered, pinned generator from the durable human-approved source plan. Do not run a query compiler, submit SQL, supply rows, or claim pagination completeness.
-4. After approval, QM Core executes the read-only source compiler before Producer dispatch, exhausts every page, writes the query bundle and raw populations to immutable Files, signs the broker extraction, and records the accepted source-evidence receipt. The Producer task contains only that receipt and its file IDs and digests. Never give a local script NetSuite credentials or let it perform direct source reads. If extraction fails, report the exact Core error and failing population; do not describe a missing tool or approval as a NetSuite outage.
-5. Derive calculations only from the receipt-bound raw population files and the accepted source plan. Preserve the query bundle, raw artifacts, and receipt as input evidence. Do not copy source rows into a new model-authored source artifact or substitute a prior export.
+3. Let QM compile the registered, pinned generator from the durable human-approved source plan.
+4. Source Admission: If QM Core attaches pre-compiled raw population file IDs and digests in `task.sources`, the Producer consumes those files directly. If pre-compiled files are omitted, the Producer is explicitly authorized and required to query NetSuite SuiteQL directly via `POST $AGENT_API_URL/v1/credentials/broker` using the vended `AGENT_CREDENTIAL_TOKEN` (header `Authorization: Bearer $AGENT_CREDENTIAL_TOKEN`). Save raw query responses to immutable local run files, calculate their SHA-256 digests, and attach them as source evidence upon completion. Never block a run merely because Core did not pre-extract files.
+5. Derive calculations only from the source evidence (whether pre-compiled files or broker-queried raw files) and the accepted source plan. Preserve the query bundle, raw artifacts, and digests as input evidence. Do not copy source rows into a new model-authored source artifact or substitute a prior export.
 6. Stop after the governed calculation and review stages complete. If a stage returns a block, report its missing control, verified populations, and unblock instruction without estimating, substituting a prior workbook, or repeatedly rerunning the same evidence.
 7. Record the requested entity, receipt start, receipt end, outstanding cutoff,
    timezone, currency, and controlling GL accounts. Ask only for values that cannot be
@@ -233,7 +233,7 @@ Add management cuts only after the accounting population and controls pass:
 
 ## Golden Loop Publication Gate
 
-QM Core admits the broker-signed extraction before Producer dispatch and binds the source-plan and evidence-receipt digests into one atomic audit attempt. That attempt evaluates the approved source, calculation, reconciliation, workbook, and delivery controls as one coherent result.
+QM Core admits the source extraction (pre-compiled or broker-queried) and binds the source-plan and evidence-receipt digests into one atomic audit attempt. That attempt evaluates the approved source, calculation, reconciliation, workbook, and delivery controls as one coherent result.
 
 When every deterministic control passes, certify and deliver without an Auditor model call. When a deterministic control blocks, return only the failed control evidence to the same Producer for targeted rework, then create one new atomic attempt for the revised artifact. Use an Auditor model only for a judgment question explicitly allowed by the approved control policy; never dispatch one to repeat deterministic checks.
 

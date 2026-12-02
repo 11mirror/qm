@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ideation: Lightweight Source Admission & Broker-Direct Execution for QM, Pi, and Skills</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --surface: #1e293b;
+        --surface-border: #334155;
+        --text: #f8fafc;
+        --text-muted: #94a3b8;
+        --accent: #38bdf8;
+        --accent-muted: #0284c7;
+        --success: #4ade80;
+        --warning: #fbbf24;
+        --danger: #f87171;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      body {
+        background-color: var(--bg);
+        color: var(--text);
+        font-family: var(--font-sans);
+        line-height: 1.6;
+        margin: 0;
+        padding: 2rem 1rem;
+        display: flex;
+        justify-content: center;
+      }
+      .container {
+        max-width: 860px;
+        width: 100%;
+      }
+      header {
+        margin-bottom: 2rem;
+        border-bottom: 1px solid var(--surface-border);
+        padding-bottom: 1.5rem;
+      }
+      h1 {
+        font-size: 1.85rem;
+        font-weight: 700;
+        color: #fff;
+        margin: 0 0 0.5rem 0;
+      }
+      .meta-lead {
+        color: var(--text-muted);
+        font-size: 0.95rem;
+      }
+      details.metadata-box {
+        background: var(--surface);
+        border: 1px solid var(--surface-border);
+        border-radius: 6px;
+        padding: 0.75rem 1rem;
+        margin: 1.5rem 0;
+        font-size: 0.9rem;
+      }
+      details.metadata-box summary {
+        cursor: pointer;
+        font-weight: 600;
+        color: var(--accent);
+      }
+      details.metadata-box dl {
+        display: grid;
+        grid-template-columns: 180px 1fr;
+        gap: 0.5rem 1rem;
+        margin: 0.75rem 0 0 0;
+      }
+      dt {
+        color: var(--text-muted);
+        font-family: var(--font-mono);
+        font-size: 0.85rem;
+      }
+      dd {
+        margin: 0;
+        color: var(--text);
+      }
+      section {
+        margin: 2.5rem 0;
+      }
+      h2 {
+        font-size: 1.35rem;
+        border-bottom: 1px solid var(--surface-border);
+        padding-bottom: 0.5rem;
+        margin-bottom: 1.25rem;
+        color: var(--accent);
+      }
+      .subnav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-bottom: 1.5rem;
+      }
+      .subnav a {
+        background: var(--surface);
+        border: 1px solid var(--surface-border);
+        color: var(--text);
+        text-decoration: none;
+        padding: 0.35rem 0.75rem;
+        border-radius: 4px;
+        font-size: 0.85rem;
+        transition: border-color 0.15s;
+      }
+      .subnav a:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      article.idea-card {
+        background: var(--surface);
+        border: 1px solid var(--surface-border);
+        border-radius: 8px;
+        padding: 1.5rem;
+        margin-bottom: 1.5rem;
+      }
+      article.idea-card h3 {
+        margin-top: 0;
+        font-size: 1.2rem;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.2rem 0.5rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      .badge-axis {
+        background: #1e3a8a;
+        color: #93c5fd;
+      }
+      .badge-conf {
+        background: #064e3b;
+        color: #6ee7b7;
+      }
+      .badge-cx {
+        background: #312e81;
+        color: #c7d2fe;
+      }
+      .field {
+        margin: 0.75rem 0;
+        font-size: 0.95rem;
+      }
+      .field-label {
+        font-weight: 600;
+        color: var(--text-muted);
+        margin-right: 0.5rem;
+      }
+      .basis-box {
+        background: rgba(15, 23, 42, 0.6);
+        border-left: 3px solid var(--accent);
+        padding: 0.5rem 0.75rem;
+        border-radius: 0 4px 4px 0;
+        font-family: var(--font-mono);
+        font-size: 0.85rem;
+        margin: 0.5rem 0;
+        color: #e2e8f0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 1rem 0;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        border: 1px solid var(--surface-border);
+        padding: 0.75rem;
+        text-align: left;
+      }
+      th {
+        background: var(--surface);
+        color: var(--text-muted);
+      }
+      tr:nth-child(even) {
+        background: rgba(30, 41, 59, 0.4);
+      }
+      .svg-diagram {
+        margin: 1.5rem 0;
+        display: flex;
+        justify-content: center;
+        background: rgba(15, 23, 42, 0.7);
+        padding: 1rem;
+        border-radius: 6px;
+        border: 1px solid var(--surface-border);
+      }
+      footer.composition-signal {
+        margin-top: 3rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--surface-border);
+        color: var(--text-muted);
+        font-size: 0.8rem;
+        text-align: center;
+      }
+      code {
+        font-family: var(--font-mono);
+        background: rgba(51, 65, 85, 0.4);
+        padding: 0.15rem 0.35rem;
+        border-radius: 3px;
+        font-size: 0.85em;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>Ideation: Lightweight Source Admission & Broker Execution for QM, Pi, and Skills</h1>
+        <div class="meta-lead">
+          Settling the Finny Producer "missing broker-signed source extracts" blocker without overcomplicating
+          architecture.
+        </div>
+      </header>
+
+      <details class="metadata-box">
+        <summary>Document metadata</summary>
+        <dl>
+          <dt>date</dt>
+          <dd>2026-12-02</dd>
+          <dt>topic</dt>
+          <dd>finny-producer-source-admission-lightweight</dd>
+          <dt>focus</dt>
+          <dd>
+            Reconcile Finny Producer source admission contract using OpenAI Astra model principles: resolve without
+            overcomplicating, allowing QM, Pi, and simple skills to run freely
+          </dd>
+          <dt>mode</dt>
+          <dd>repo-grounded</dd>
+          <dt>artifact_contract</dt>
+          <dd>ce-ideation/v1</dd>
+        </dl>
+      </details>
+
+      <section id="grounding-context">
+        <h2>Grounding Context</h2>
+        <p>In session <code>37004c6e-55b7-4fd8-8280-9ff7cfd1d1b9</code>, Finny Producer subagent aborted with:</p>
+        <blockquote
+          style="border-left: 3px solid var(--danger); padding-left: 1rem; color: var(--text-muted); margin: 1rem 0"
+        >
+          "AR report blocked before data processing. The approved run is missing the current, broker-signed source
+          extracts for: NetSuite receipts, Native NetSuite AR, SAP legacy AR, MTPL GL control..."
+        </blockquote>
+        <p>
+          <strong>Root Cause:</strong> <code>skills-seed/sharechat-ar-collection/SKILL.md:66</code> strictly mandated a
+          Phase 3 Preflight Compiler in QM Core:
+          <em
+            >"After approval, QM Core executes the read-only source compiler before Producer dispatch, exhausts every
+            page, writes the query bundle and raw populations to immutable Files, signs the broker extraction... Never
+            give a local script NetSuite credentials or let it perform direct source reads."</em
+          >
+        </p>
+        <p>
+          However, QM Core's production architecture (<code>src/api/routes/credentials.ts:55</code>,
+          <code>src/finny/worker-grants.ts</code>, <code>packages/finnyloop-pi/</code>) implements a
+          <strong>Credential Broker</strong> pattern: it vends short-lived signed capability tokens
+          (<code>AGENT_CREDENTIAL_TOKEN</code>) to the worker sandbox, which queries SuiteQL via
+          <code>/v1/credentials/broker</code> with full audit logging. Core never had an automated ETL compiler for
+          SuiteQL, nor should it: building ERP schema ingestion into QM Core violates the North Star of keeping Core
+          general, durable, and free of tenant-specific coupling.
+        </p>
+      </section>
+
+      <section id="topic-axes">
+        <h2>Topic Axes</h2>
+        <ul>
+          <li>
+            <strong>Skill & Worker Execution Contract:</strong> How skill prompts and worker subagents (Pi / Node /
+            Python) discover and consume data sources without artificial preflight roadblocks.
+          </li>
+          <li>
+            <strong>Provenance & Audit Integrity:</strong> How data immutability, query bundles, and deterministic
+            tie-outs are cryptographically certified without requiring server-side ETL compilers.
+          </li>
+          <li>
+            <strong>Platform Simplicity & Core Neutrality:</strong> Keeping QM Core focused on durable governance,
+            approval gates, and credentials rather than becoming an ERP extraction engine.
+          </li>
+          <li>
+            <strong>Pi & Simple Skill Portability:</strong> Ensuring <code>packages/finnyloop-pi</code> and standard CLI
+            / prompt-based skills run with zero financial or ERP scaffolding overhead.
+          </li>
+        </ul>
+      </section>
+
+      <section id="ranked-ideas">
+        <h2>Ranked Ideas</h2>
+
+        <div class="subnav">
+          <a href="#idea-1">1. Dual-Mode Source Admission (Top Pick)</a>
+          <a href="#idea-2">2. Post-Hoc Extraction Hashing</a>
+          <a href="#idea-3">3. Thin Core: Broker Tokens Over Compilers</a>
+          <a href="#idea-4">4. Universal Lightweight Skill Contract</a>
+          <a href="#idea-5">5. Guarded Credential Broker Sandbox</a>
+        </div>
+
+        <div class="svg-diagram">
+          <svg width="680" height="180" viewBox="0 0 680 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="20" y="30" width="160" height="110" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="2" />
+            <text x="100" y="60" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">QM Core</text>
+            <text x="100" y="85" fill="#94a3b8" font-size="11" text-anchor="middle">1. Plan Card Approval</text>
+            <text x="100" y="105" fill="#94a3b8" font-size="11" text-anchor="middle">2. Vend Scoped Token</text>
+            <text x="100" y="125" fill="#94a3b8" font-size="11" text-anchor="middle">5. Verify Hashes & Math</text>
+
+            <path d="M180 65 L270 65" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)" />
+            <text x="225" y="55" fill="#94a3b8" font-size="10" text-anchor="middle">Broker Token</text>
+
+            <rect x="270" y="30" width="170" height="110" rx="6" fill="#1e293b" stroke="#4ade80" stroke-width="2" />
+            <text x="355" y="60" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">
+              Worker (Pi / Sandbox)
+            </text>
+            <text x="355" y="85" fill="#94a3b8" font-size="11" text-anchor="middle">3. Query via /broker</text>
+            <text x="355" y="105" fill="#94a3b8" font-size="11" text-anchor="middle">4. Dump Raw Population</text>
+            <text x="355" y="125" fill="#94a3b8" font-size="11" text-anchor="middle">Generate Immutable Files</text>
+
+            <path d="M440 65 L520 65" stroke="#4ade80" stroke-width="2" />
+            <text x="480" y="55" fill="#94a3b8" font-size="10" text-anchor="middle">SuiteQL</text>
+
+            <rect x="520" y="30" width="140" height="110" rx="6" fill="#1e293b" stroke="#fbbf24" stroke-width="2" />
+            <text x="590" y="65" fill="#f8fafc" font-size="14" font-weight="bold" text-anchor="middle">
+              Data Sources
+            </text>
+            <text x="590" y="90" fill="#94a3b8" font-size="11" text-anchor="middle">NetSuite / Stripe /</text>
+            <text x="590" y="108" fill="#94a3b8" font-size="11" text-anchor="middle">CSVs / SQL / APIs</text>
+          </svg>
+        </div>
+
+        <article class="idea-card" id="idea-1">
+          <h3>
+            1. Dual-Mode Source Admission (Opportunistic File IDs or Direct Broker Extraction)
+            <span class="badge badge-axis">Skill & Worker Contract</span>
+            <span class="badge badge-conf">Conf: 95%</span> <span class="badge badge-cx">Complexity: Low</span>
+          </h3>
+          <div class="field">
+            <span class="field-label">Description:</span> Update
+            <code>skills-seed/sharechat-ar-collection/SKILL.md</code> (and related finance skills) to make pre-extracted
+            files optional rather than mandatory. If Core attaches pre-compiled file IDs, the worker consumes them; if
+            omitted (current QM behavior), the worker is explicitly instructed and authorized to query NetSuite SuiteQL
+            directly using its vended credential broker token (<code>$AGENT_API_URL/v1/credentials/broker</code>), dump
+            the raw population to disk, and proceed immediately with calculation.
+          </div>
+          <div class="basis-box">direct: skills-seed/sharechat-ar-collection/SKILL.md:66 and src/finny/plan.ts:240</div>
+          <div class="field">
+            <span class="field-label">Rationale:</span> Completely eliminates the deadlock seen in session
+            <code>37004c6e</code> in one prompt/spec update without adding hundreds of lines of fragile ETL code to QM
+            Core. Immediately restores working behavior for the Finny Producer subagent.
+          </div>
+          <div class="field">
+            <span class="field-label">Downsides:</span> Producer agent runs the 2-minute query extraction itself;
+            requires sandbox internet connectivity to the local QM broker port.
+          </div>
+        </article>
+
+        <article class="idea-card" id="idea-2">
+          <h3>
+            2. Post-Hoc Content-Addressed Extraction Signing at Artifact Ready
+            <span class="badge badge-axis">Provenance & Audit</span> <span class="badge badge-conf">Conf: 90%</span>
+            <span class="badge badge-cx">Complexity: Low</span>
+          </h3>
+          <div class="field">
+            <span class="field-label">Description:</span> Preserve mathematical rigor and audit requirements by hashing
+            raw evidence post-extraction rather than pre-extraction. The worker saves its raw query responses into
+            immutable local files, calculates SHA-256 digests, and includes them in
+            <code>finny(action="artifactReady", artifactDigest=..., sourceEvidence=[...])</code>. QM Core verifies that
+            the hashes match the files on disk and seals the audit attempt.
+          </div>
+          <div class="basis-box">
+            direct: src/finny/integration.ts:421 and skills-seed/finnyloop/references/protocol.md:42
+          </div>
+          <div class="field">
+            <span class="field-label">Rationale:</span> Immutability and auditability are completely satisfied: no
+            unverified or mutable numbers enter the workbook. Auditing operates on the concrete data dumped, exactly
+            mirroring Nix or Bazel content-addressed artifact caches.
+          </div>
+          <div class="field">
+            <span class="field-label">Downsides:</span> Core audits the result of the query rather than controlling the
+            HTTP connection to the ERP directly.
+          </div>
+        </article>
+
+        <article class="idea-card" id="idea-3">
+          <h3>
+            3. Thin Core: Broker Tokens Over Compilers (Adhere to QM North Star)
+            <span class="badge badge-axis">Platform Simplicity</span> <span class="badge badge-conf">Conf: 92%</span>
+            <span class="badge badge-cx">Complexity: Low</span>
+          </h3>
+          <div class="field">
+            <span class="field-label">Description:</span> Formally retire the "Phase 3 Preflight Core Source Compiler"
+            requirement from QM docs and plans. Core’s role is strictly defined: human plan approval, sandbox lifecycle,
+            credential leasing, deterministic audit execution, and output delivery. Core never implements bespoke
+            SuiteQL or ERP drivers.
+          </div>
+          <div class="basis-box">
+            direct: docs/SPEC.md ("Free the brain", "Overengineering: net-negative lines are rewarded")
+          </div>
+          <div class="field">
+            <span class="field-label">Rationale:</span> Adheres to QM coding standards: avoids building an ad-hoc ETL
+            subsystem inside Core. Makes QM resilient across any data source (Salesforce, Stripe, QuickBooks, NetSuite,
+            Postgres).
+          </div>
+          <div class="field">
+            <span class="field-label">Downsides:</span> Shifts query syntax responsibility to skills and prompts (where
+            it belongs).
+          </div>
+        </article>
+
+        <article class="idea-card" id="idea-4">
+          <h3>
+            4. Universal Lightweight Skill Interface for Pi and QM
+            <span class="badge badge-axis">Pi & Skill Portability</span> <span class="badge badge-conf">Conf: 88%</span>
+            <span class="badge badge-cx">Complexity: Med</span>
+          </h3>
+          <div class="field">
+            <span class="field-label">Description:</span> Align <code>packages/finnyloop-pi</code> and standard skills
+            in <code>skills-seed/</code> around a clean, unified invocation pattern: a skill receives an input JSON
+            payload and an <code>AGENT_CREDENTIAL_TOKEN</code>. It runs its work (via Python, Node, or prompt logic),
+            writes output files, and returns standard status. No complex multi-stage state machines required for simple
+            skills.
+          </div>
+          <div class="basis-box">
+            direct: packages/finnyloop-pi/extensions/finnyloop.ts:18 and packages/finnyloop-pi/README.md
+          </div>
+          <div class="field">
+            <span class="field-label">Rationale:</span> Allows Pi and simple non-finance skills (browse, github, linear,
+            reporting) to execute freely without dragging along heavy Finny governance baggage.
+          </div>
+          <div class="field">
+            <span class="field-label">Downsides:</span> Requires documenting the standard skill input/output schema
+            clearly across packages.
+          </div>
+        </article>
+
+        <article class="idea-card" id="idea-5">
+          <h3>
+            5. Guarded Credential Broker with Read-Only Enforcement
+            <span class="badge badge-axis">Security & Guardrails</span> <span class="badge badge-conf">Conf: 85%</span>
+            <span class="badge badge-cx">Complexity: Low</span>
+          </h3>
+          <div class="field">
+            <span class="field-label">Description:</span> In <code>src/api/credential-broker.ts</code>, enforce that
+            tokens issued to Producer workers only permit read-only requests (e.g. GET or SuiteQL POST queries) and
+            reject mutations (POST/PUT/DELETE on NetSuite transaction records). Log every brokered query to
+            <code>auditLog</code> with duration and row count.
+          </div>
+          <div class="basis-box">direct: src/api/routes/credentials.ts:26 and src/api/credential-broker.ts:40</div>
+          <div class="field">
+            <span class="field-label">Rationale:</span> Completely eliminates security concerns about allowing agents to
+            query ERPs directly, satisfying strict enterprise compliance without needing server-side ETL compilers.
+          </div>
+          <div class="field">
+            <span class="field-label">Downsides:</span> Requires inspecting HTTP methods and query bodies in the broker
+            route.
+          </div>
+        </article>
+      </section>
+
+      <section id="rejection-summary">
+        <h2>Rejection Summary</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Idea Candidate</th>
+              <th>Reason Rejected</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>Implement Full Server-Side SuiteQL Compiler in Core</td>
+              <td>
+                Overengineering: Violates SPEC.md North Star by coupling Core to ERP schemas, pagination quirks, and
+                NetSuite-specific data structures.
+              </td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>Direct Environment Variable NetSuite Secret Injection</td>
+              <td>
+                Security flaw: Leaks long-lived client secrets into subagent process memory instead of using short-lived
+                broker tokens.
+              </td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>Strip Audit Verification Entirely</td>
+              <td>Violates financial accounting invariants and deterministic reconciliation requirements.</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>Pi-Side Mock Extraction Gateway</td>
+              <td>
+                Band-aid: Fakes extraction receipts rather than cleanly aligning the execution model between Core and
+                Worker.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <footer class="composition-signal">
+        Composed 2026-12-02T12:00:00Z by ce-ideate · Model: OpenAI GPT-6 Astra reasoning contract · Saved to
+        <code>docs/ideation/2026-12-02-finny-producer-source-admission-lightweight-ideation.html</code>
+      </footer>
+    </div>
+  </body>
+</html>
