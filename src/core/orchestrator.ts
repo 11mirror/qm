@@ -255,9 +255,8 @@ import { createAttachStaging } from "./orchestrator/attach-tool.ts";
 import { reconcileMessageRevisions, revisionAnchorAt } from "../slack/message-revisions.ts";
 import { type ProviderKeys } from "../model/model-runtime.ts";
 import { surfaceToolPrompt, turnCapabilities } from "../surfaces/registry.ts";
-import { finnySlackAuthority } from "../finny/integration.ts";
-import { createFinanceResolverIndex, isFinancialQuery } from "../finny/resolver/resolver-index.ts";
 import { postedWith, spineReplies, wakeTurnNote, webDmSpine } from "../surfaces/web-spine.ts";
+
 import { BOT_REQUESTER_APPROVAL_NOTE, unavailableApprovalRefusal } from "./approval-requester.ts";
 import { handleModelBudgetCap } from "./orchestrator/model-budget.ts";
 
@@ -975,26 +974,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       const sideChat = storedSession?.sideChat;
       const focusedSideChat = Boolean(sideChat && !sideChat.expanded);
       const sessionSyscalls = !external ? deps.sessionSyscalls : undefined;
-      const resolver = createFinanceResolverIndex();
-      let resolvedIntent = resolver.resolve(input.text);
-      if (
-        !resolvedIntent.matched &&
-        deps.finnyTools &&
-        !conversation.threadRef.includes("subagent") &&
-        deps.agent.oneShot
-      ) {
-        resolvedIntent =
-          (await resolver.resolveAsync?.(input.text, (sys, prompt) => deps.agent.oneShot!(sys, prompt, "detect"))) ??
-          resolvedIntent;
+      let extPrompt: string | undefined;
+      let extDelegateWork = false;
+      if (deps.extensions?.length) {
+        for (const ext of deps.extensions) {
+          const res = await ext.turnPromptHook?.({
+            input,
+            threadRef: conversation.threadRef,
+            oneShot: deps.agent.oneShot ? (sys, prompt) => deps.agent.oneShot!(sys, prompt, "detect") : undefined,
+          });
+          if (res?.prompt) extPrompt = (extPrompt ? `${extPrompt}\n\n` : "") + res.prompt;
+          if (res?.delegateWork) extDelegateWork = true;
+        }
       }
-      const isFinanceCoordinator =
-        Boolean(deps.finnyTools) &&
-        !conversation.threadRef.includes("subagent") &&
-        (resolvedIntent.matched ||
-          isFinancialQuery(input.text) ||
-          input.text.includes('name="Finny Auditor"') ||
-          input.text.includes('name="Finny Producer"') ||
-          input.text.includes("Finny"));
+      const isFinanceCoordinator = extDelegateWork;
       const delegateWork = !focusedSideChat && (requiresDelegation(input) || isFinanceCoordinator);
       let modeFrame = applyPromptVars(frameMd, frameVars);
       if (delegateWork)
@@ -1104,9 +1097,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         systemPrompt += `\n\nAdditional skill sources: ${otherSkillSources.map(scopeLabel).join(", ")}. Use skills list/search with source to discover their authorized skills; read with the same source.`;
       const isFinanceTurn = isFinanceCoordinator;
       const nativeSkills = filterConnectorSkills(skillSourceContext.skills, configuredProviders, appConnections);
-      if (isFinanceTurn) {
-        systemPrompt += `\n\n## Mandatory FinnyLoop Governance Harness\nThis turn matches a financial workbook/reconciliation intent (${resolvedIntent.intentName ?? "financial"}). All financial calculations, ledger queries, and Excel workbook production MUST flow through the FinnyLoop governance lifecycle. Do NOT execute domain skills directly or attach unverified workbooks. You must first call finny(action="create_plan", ...) to present the plan for human approval via interactive approval cards (in this chat or via Slack).\n\n### Plan Presentation & SOP Requirements\nThe plan MUST represent an explicit, step-by-step Standard Operating Procedure (SOP) with accounting logic and data source fields:\n1. Specify the exact systems, tables, and fields used (e.g. NetSuite transaction, transactionline, previousaccountingperiod, Zoho Books, specific accounts, transaction types)\n2. State the accounting basis, cutoff date, and source scope explicitly\n3. Define filtering criteria, currency treatment, and account exclusions (e.g. FX netting, Account 606702, MSME tags)\n4. Break down the plan into discrete stages: Data Extraction -> Balance Calculation -> Workbook Synthesis -> Verification\n5. Specify output artifacts, sheet tabs, and reconciliation controls\n6. Clarification Gate: If ANY material parameters (accounting period, subsidiary, book currency, cutoff dates) are missing or ambiguous, present interactive question-answer clarification cards via materialClarification before submitting the plan for approval.\n7. Require human approval via interactive card before any write, execution, or delivery step`;
-      }
+      if (extPrompt) systemPrompt += extPrompt;
       turnContextBlocks["Skills"] = skillsIndex(nativeSkills);
       const transferId = turnFileId(input.runId, input.attempt);
       const turnSessionKey = hashId([conversation.threadRef], 24);
@@ -1798,32 +1789,21 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         });
         const liveNote = async () =>
           (await turnSessionSyscalls?.liveSubagents?.().catch(swallowAs("live note", ""))) ?? "";
-        const finnyAuth = finnySlackAuthority(
-          input.surface,
-          input.deliveryTarget,
-          external || conversation.audience.some((participant) => participant.type === "guest"),
-          input.origin.kind === "human" ? input.origin.messageTs : undefined,
-          session.id,
-        );
-        const finny =
-          deps.finnyTools && input.runId && finnyAuth
-            ? await deps.finnyTools.forTurn({
-                actor,
-                scopeId,
-                sessionId: session.id,
-                runId: input.runId,
-                originThreadRef: finnyAuth.originThreadRef,
-                destination: finnyAuth.destination,
-                parent: !session.parentSessionId,
-                parentBinding: {
-                  schema: "finny-parent-binding.v1",
-                  sessionId: session.id,
-                  runId: input.runId,
-                  scopeId,
-                  context: { actor, conversation, surface: input.surface ?? "slack" },
-                },
-              })
-            : undefined;
+        let extTools: Record<string, unknown> = {};
+        if (deps.extensions?.length) {
+          for (const ext of deps.extensions) {
+            const res = await ext.turnToolsHook?.({
+              input,
+              session,
+              actor,
+              conversation,
+              scopeId,
+              external,
+              guestAudience: conversation.audience.some((p) => p.type === "guest"),
+            });
+            if (res) extTools = { ...extTools, ...res };
+          }
+        }
         const runtimeClaims: CapabilityClaims = controlClaims ?? {
           ...scopeAttestation,
           exp: Date.now() + CAPABILITY_TTL_MS,
@@ -1832,7 +1812,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         const personAuthority = carriesPersonAuthority(runtimeClaims);
         const turnMcpTools = connectorTurn ? context.mcpTools(personAuthority, mcpToolsReady) : undefined;
         const baseTools = createToolContext({
-          ...(finny ? { finny } : {}),
+          ...extTools,
           tenant,
           desktopCall: mayDriveDesktop(input)
             ? desktopCallFor(
