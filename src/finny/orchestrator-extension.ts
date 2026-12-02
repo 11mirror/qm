@@ -34,33 +34,8 @@ export function createFinnyOrchestratorExtension(opts: {
       return { prompt };
     },
 
-    async turnToolsHook({ input, session, actor, conversation, scopeId, external, guestAudience }) {
-      if (!finnyTools || !input.runId) return undefined;
-      const finnyAuth = finnySlackAuthority(
-        input.surface,
-        input.deliveryTarget,
-        external || guestAudience,
-        input.origin.kind === "human" ? input.origin.messageTs : undefined,
-        session.id,
-      );
-      if (!finnyAuth) return undefined;
-      const finny = await finnyTools.forTurn({
-        actor,
-        scopeId,
-        sessionId: session.id,
-        runId: input.runId,
-        originThreadRef: finnyAuth.originThreadRef,
-        destination: finnyAuth.destination,
-        parent: !session.parentSessionId,
-        parentBinding: {
-          schema: "finny-parent-binding.v1",
-          sessionId: session.id,
-          runId: input.runId,
-          scopeId,
-          context: { actor, conversation, surface: input.surface ?? "slack" },
-        },
-      });
-      return { finny };
+    async turnToolsHook() {
+      return undefined;
     },
 
     async approvalResolutionHook({ record, approval, actor, session, surface }) {
