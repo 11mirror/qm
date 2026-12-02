@@ -24,6 +24,17 @@ Before every action, call `finny(action="status", jobId=...)` and verify the cur
 
 Stop if the authoritative status cannot be read, its sequence regresses, the role or run changes unexpectedly, or the proposed action is not allowed by the current authoritative state. Never use an unverified session entry as authority.
 
+## Performance, Time Cutoff & Exploration Guardrails
+
+Speed and accuracy are primary optimization targets.
+
+1. **Forbid Deep Saved Search Pagination:**
+   Do NOT call `/services/rest/query/v1/savedsearch/...` for deep transaction, journal, or GL populations. Use saved searches ONLY when the user explicitly requests a named saved search.
+2. **Fast Failure & Gap Reporting:**
+   If required accounting data or controls cannot be located via standard schema discovery and SuiteQL, stop immediately. Report the exact missing entity, table, or relation to the coordinator so gaps are surfaced directly during development and testing. Do not guess offsets, execute brute-force pagination, or spawn recursive diagnostic subagents.
+3. **Strict Time Cutoff:**
+   Producer data extraction must complete within 2 minutes. Do not retry failing network probes repeatedly.
+
 ## Producer
 
 1. Accept only a current producer grant whose scope, job, run, role, policy version, and artifact binding exactly match the authoritative job. A pending artifact binding must be replaced by a fresh artifact-bound grant before evidence submission.
