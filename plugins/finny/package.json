@@ -1,0 +1,25 @@
+{
+  "name": "@qm/plugin-finny",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FinnyLoop Governance Harness, Job Book, Deterministic Spreadsheet Worker, and Two-Stage Financial Audit for QM",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    "./orchestrator-extension": "./src/orchestrator-extension.ts",
+    "./tools": "./src/agent-tool.ts",
+    "./plan": "./src/plan.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsrs --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsrs": "0.14.1-ts7.1.0-dev.20260929",
+    "typescript": "^5.8.2"
+  }
+}
