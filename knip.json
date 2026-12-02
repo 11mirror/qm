@@ -25,6 +25,7 @@
         "scripts/dev/twin-instance.ts",
         "scripts/dev/twin-multiws-check.ts",
         "scripts/dev/twin-pump.ts",
+        "scripts/backfill-memory-sensitivity.ts",
         "scripts/migrate-principals-to-email.mjs",
         "scripts/mine-slack-scenarios.ts",
         "scripts/skills-materialize-smoke.ts",
@@ -33,8 +34,11 @@
         "superserve/templates/qm-agent.ts",
         "superserve/templates/verify-qm-agent.ts",
         "docs/qa/resource-search-demo.mjs",
-        "src/deploy/vendor/devbar.js"
-      ]
+        "src/deploy/vendor/devbar.js",
+        "apps-seed/*/server.mjs",
+        "apps-seed/*/public/app.js"
+      ],
+      "ignoreDependencies": ["yaml"]
     },
     "desktop": {
       "entry": [

@@ -36,7 +36,7 @@ runs models from many providers, so a deployment isn't tied to any single vendor
 
 Tell your coding agent of choice `Let's deploy https://github.com/yc-software/qm`. From here, it should follow the deployment guide in this repo.
 
-An easy way to run QM yourself is with [DigitalOcean](https://marketplace.digitalocean.com/apps/yc-qm), [E2B](https://e2b.dev/docs/agents/qm), or [Render](https://render.com/docs/deploy-yc-qm).
+An easy way to run QM yourself is with [DigitalOcean](https://marketplace.digitalocean.com/apps/yc-qm), [E2B](https://e2b.dev/docs/agents/qm), [Render](https://render.com/docs/deploy-yc-qm), or [Superserve](https://docs.superserve.ai/integrations/agent-platforms/qm).
 
 If you'd rather a fully hosted option, you can try [Agent 37](https://www.agent37.com/qm).
 
@@ -140,8 +140,9 @@ every posture, Dangerous included.
 Sharing posture is independent:
 
 - **Isolated** (default) — resources stay in their scope unless explicitly shared.
-- **Open** — on a live authenticated internal human turn, the speaker's opted-in personal
-  files, artifacts, skills, and memory may be read in an opted-in shared room.
+- **Open** — on an authenticated internal turn that carries a person's authority, that
+  person's opted-in personal files, artifacts, skills, and memory may be read in an opted-in
+  shared room.
 
 [`SECURITY.md`](./SECURITY.md) has the threat model, the operator assumptions, and the
 known limitations.

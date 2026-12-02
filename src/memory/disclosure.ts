@@ -44,7 +44,7 @@ function memoryDisclosurePolicy(input: MemoryDisclosure) {
       const { kind, ref } = parseScopeId(scope);
       if (person.type !== "internal") return false;
       if (kind === "personal") return samePerson(person.id, ref);
-      if (kind === "org") return native(scope);
+      if (kind === "org" || kind === "persona") return native(scope);
       if (kind === "team") return native(scope) && person.teamIds?.includes(ref) === true;
       if (scope === input.targetScope && native(scope)) return true;
       return (await input.isCurrentSharedScopeMember?.(person.id, scope)) === true;
@@ -59,7 +59,10 @@ function memoryDisclosurePolicy(input: MemoryDisclosure) {
   function sourceAllowed(source: ScopeId, sensitivity: MemoryProvenance["sensitivity"]): Promise<boolean> {
     return once(`source:${source}:${sensitivity}`, async () => {
       if (!(await entitled(input.actor, source))) return false;
-      if (source === input.targetScope || (native(source) && ["org", "team"].includes(parseScopeId(source).kind ?? "")))
+      if (
+        source === input.targetScope ||
+        (native(source) && ["org", "team", "persona"].includes(parseScopeId(source).kind ?? ""))
+      )
         return allEntitled(source);
       if (!input.open || !input.config) return false;
       const personal = personalScope(input.actor.id);
@@ -132,11 +135,17 @@ export function disclosedMemory(memory: MemoryService, access: MemoryDisclosure)
       read: async (scope) => ((await narrow(scope)) ? memory.read(scope) : ""),
     };
   }
+  let shared: { policy: ReturnType<typeof memoryDisclosurePolicy>; readers: number } | undefined;
   async function visible(scope: ScopeId): Promise<MemoryFact[]> {
-    const facts = await listed!(scope);
-    const policy = memoryDisclosurePolicy(access);
-    const allowed = await Promise.all(facts.map((fact) => policy.allows(scope, fact)));
-    return facts.filter((_, index) => allowed[index]);
+    const slot = (shared ??= { policy: memoryDisclosurePolicy(access), readers: 0 });
+    slot.readers++;
+    try {
+      const facts = await listed!(scope);
+      const allowed = await Promise.all(facts.map((fact) => slot.policy.allows(scope, fact)));
+      return facts.filter((_, index) => allowed[index]);
+    } finally {
+      if (--slot.readers === 0 && shared === slot) shared = undefined;
+    }
   }
   async function editable(scope: ScopeId, ids: readonly string[]): Promise<void> {
     if (!(await memoryDisclosurePolicy(access).narrow(scope))) throw new MemoryDisclosureDenied();

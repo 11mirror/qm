@@ -212,10 +212,13 @@ test("allowlist present => non-matching host is 403 not_allowlisted, matching ho
   const { server, records } = boot();
   const port = await listen(server);
   const token = await egressToken({ allowedHosts: ["github.com"], deniedHosts: [] });
+  const denyAllToken = await egressToken({ allowedHosts: [], deniedHosts: [], denyAll: true });
   try {
     assert.equal(await check(port, "api.github.com:443", token), 200);
     assert.equal(records.at(-1)?.verdict, "ok");
     assert.equal(await check(port, "example.com:443", token), 403);
+    assert.equal(records.at(-1)?.verdict, "not_allowlisted");
+    assert.equal(await check(port, "example.com:443", denyAllToken), 403);
     assert.equal(records.at(-1)?.verdict, "not_allowlisted");
   } finally {
     await close(server);
@@ -436,6 +439,7 @@ test("relay sink: batches decisions into a signed POST to core's /v1/egress-audi
     5 * 60_000,
   );
   assert.equal(v.ok, true, "the POST is source-signed over the canonical payload");
+  assert.equal(typeof calls[0]!.body.nonce, "string", "each relay carries a nonce");
 
   await sink.flush();
   assert.equal(calls.length, 1, "an empty buffer does not POST");

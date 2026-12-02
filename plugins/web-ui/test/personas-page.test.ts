@@ -54,7 +54,7 @@ let releaseDirectory = () => {};
 const json = (body: unknown, status = 200) => Promise.resolve(Response.json(body, { status }));
 
 const { vite, dom, close } = await browserEnv({
-  dom: { url: "http://localhost/personas" },
+  dom: { url: "http://localhost/bots" },
   fetch: (input, init) => {
     const path = String(input);
     const method = init?.method ?? "GET";
@@ -81,7 +81,10 @@ const { vite, dom, close } = await browserEnv({
       return json({ versions: page.slice(0, 2), more: page.length > 2 });
     }
     if (path.includes("/versions/") && method === "POST")
-      return json({ persona: { ...personas[0], instructions: "Ada instructions", version: 4 } });
+      return json({
+        persona: { ...personas[0], instructions: "Ada instructions", version: 4 },
+        slackIconWarning: "Slack app icon not set.",
+      });
     if (path.includes("/credentials")) return json({ credential: { grantId: "g-2" } });
     if (path.startsWith("/api/personas/") && path.endsWith("/access"))
       return accessError
@@ -97,11 +100,16 @@ const { vite, dom, close } = await browserEnv({
           version: 3,
           credentials: [{ grantId: "g-1", service: "github", ownerId: "tester" }],
         },
+        ...(method === "PATCH" && calls.at(-1)!.body!.icon ? { slackIconWarning: "Slack app icon not set." } : {}),
       });
     }
     if (path.startsWith("/api/directory/resolve")) {
       const found = () =>
-        json({ matches: [{ principalId: "bo@acme.com", displayName: "Bo Person", type: "internal" }] });
+        json({
+          matches: [
+            { principalId: "bo@acme.com", scopeId: "personal:bo@acme.com", displayName: "Bo Person", type: "internal" },
+          ],
+        });
       if (!holdDirectory) return found();
       return new Promise<Response>((resolve) => {
         releaseDirectory = () => void found().then(resolve);
@@ -127,10 +135,10 @@ const { vite, dom, close } = await browserEnv({
     if (path.startsWith("/api/runtime-config"))
       return json({
         scopeId: new URL(path, "http://localhost").searchParams.get("scopeId") ?? "personal:tester",
-        models: [],
-        modelCatalog: {},
-        orgDefault: { modelId: null, revision: 0 },
-        effective: {},
+        models: ["alpha"],
+        modelCatalog: { alpha: { id: "alpha", label: "Alpha", buttonLabel: "Alpha", provider: "anthropic" } },
+        orgDefault: { modelId: "alpha", revision: 1 },
+        effective: { modelId: "alpha" },
         scopeOverride: null,
       });
     return json({});
@@ -147,13 +155,14 @@ after(close);
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-async function mountPage() {
+async function mountPage(openId?: string) {
   const main = document.querySelector("main")!;
   const { appState } = await vite.ssrLoadModule("/src/shell-state.ts");
   const personasModule = await vite.ssrLoadModule("/src/personas.ts");
   appState.currentView = "personas";
   appState.mainEl = main;
-  appState.me = { user: "tester", org: "acme", companyName: "Acme" };
+  appState.me = { user: "tester", personalScope: "personal:tester", org: "acme", companyName: "Acme" };
+  if (openId) personasModule.openPersonaById(openId);
   await personasModule.renderPersonasPage();
   return { main, personasModule };
 }
@@ -197,24 +206,19 @@ test("personas are grouped by the person's role, with edit and share only where 
   ]);
 });
 
-test("when personas are off for the person, Browse has no Personas entry and the page offers nothing", async () => {
+test("when personas are off for the person, Browse has no Bots entry and the page offers nothing", async () => {
   disabled = true;
   const { main } = await mountPage();
   const { destinations } = await vite.ssrLoadModule("/src/browse.ts");
-  assert.equal(
-    destinations().some((d: { label: string }) => d.label === "Personas"),
-    false,
-  );
+  const offersBots = () => destinations().some((d: { label: string }) => d.label === "Bots");
+  assert.equal(offersBots(), false);
   assert.equal(main.querySelector(".list-page-action"), null);
   assert.equal(main.querySelectorAll(".persona-row").length, 0);
-  assert.match(main.textContent ?? "", /Personas aren't turned on for you/);
+  assert.match(main.textContent ?? "", /Bots aren't turned on for you/);
 
   disabled = false;
   await mountPage();
-  assert.equal(
-    destinations().some((d: { label: string }) => d.label === "Personas"),
-    true,
-  );
+  assert.equal(offersBots(), true);
 });
 
 test("Chat starts a conversation, sets its persona before anything is sent, and opens on the model core started it on", async () => {
@@ -238,13 +242,35 @@ test("Chat starts a conversation, sets its persona before anything is sent, and 
   ]);
 });
 
+test("the list's buttons still work after the chat they opened is archived from the sidebar, and after a bot is deleted", async () => {
+  const { main } = await mountPage();
+  button(main, "Chat", "Cy").click();
+  await settle();
+  (await vite.ssrLoadModule("/src/shell.ts")).switchView("personas");
+  (await vite.ssrLoadModule("/src/sessions.ts")).archiveSessionById("s-new");
+  button(main, "Edit", "Ada").click();
+  await settle();
+  assert.equal(main.querySelector(".persona-heading")?.textContent?.trim(), "🧮Ada");
+  button(main, "Delete").click();
+  await settle();
+  assert.equal(button(main, "Edit", "Bo").disabled, false);
+});
+
+test("opening a bot leaves the list at once, before its details arrive", async () => {
+  const { main } = await mountPage();
+  button(main, "Edit", "Ada").click();
+  assert.equal(main.querySelector('[role="status"]')?.textContent, "Loading…");
+  await settle();
+  assert.equal(main.querySelector(".persona-heading")?.textContent?.trim(), "🧮Ada");
+});
+
 test("Fork hands off to QM in a new chat instead of copying on the page", async () => {
   const { main } = await mountPage();
   const { storedDraft, newChatDraftKey } = await vite.ssrLoadModule("/src/drafts.ts");
   calls = [];
   button(main, "Fork", "Ada").click();
   await settle();
-  assert.equal(storedDraft(newChatDraftKey("tester")), "Fork the Ada persona for me.");
+  assert.equal(storedDraft(newChatDraftKey("tester")), "Fork the Ada bot for me.");
   assert.equal(
     calls.some((c) => c.method === "POST" && c.path === "/api/personas"),
     false,
@@ -473,7 +499,7 @@ test("history lists versions on demand, shows what changed, and rolls back as a 
     calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.path]),
     [["POST", "/api/personas/p-ada/versions/1/restore"]],
   );
-  assert.match(main.querySelector(".action-notice")?.textContent ?? "", /Rolled back to version 1/);
+  assert.ok(flash(main)?.startsWith("Rolled back to version 1. Slack app icon not set."));
 });
 
 test("an editor saves name, description and instructions with PATCH", async () => {
@@ -603,6 +629,22 @@ test("opening Add people keeps an unsaved icon change, and Save sends it", async
   assert.equal(calls.find((c) => c.method === "PATCH")?.body?.icon, null);
 });
 
+test("when Slack refuses the bot's new icon for its Slack app, Save says so and hands the fix to QM", async () => {
+  const { main } = await openPersonaPage("Ada");
+  main.querySelector<HTMLButtonElement>('button[aria-label="Choose an icon"]')!.click();
+  await settle();
+  document.querySelector<HTMLButtonElement>(".project-icon-cell")!.click();
+  await settle();
+  button(main, "Save").click();
+  await settle();
+  main.querySelector<HTMLButtonElement>(".action-notice button")!.click();
+  const { storedDraft, newChatDraftKey } = await vite.ssrLoadModule("/src/drafts.ts");
+  assert.equal(
+    storedDraft(newChatDraftKey("tester")),
+    "Fix the Slack app icon for the Ada bot. Slack app icon not set.",
+  );
+});
+
 test("the only owner's row says why it can't be demoted or removed, and nothing is sent", async () => {
   const { main } = await openPersonaPage("Ada");
   assert.match(
@@ -663,7 +705,7 @@ test("a reader sees their role, the owners to ask, and no controls", async () =>
   assert.equal(section.querySelector("#persona-grantee-search"), null);
 });
 
-test("people and groups the Personas flag doesn't reach are marked with where an admin turns it on", async () => {
+test("people and groups the Bots flag doesn't reach are marked with where an admin turns it on", async () => {
   access = [
     { scopeId: "personal:tester", role: "owner", personasEnabled: true },
     { scopeId: "personal:bo@acme.com", role: "read", label: "Bo Person", personasEnabled: false },
@@ -674,10 +716,10 @@ test("people and groups the Personas flag doesn't reach are marked with where an
   const notes = (scope: string) =>
     [...accessRow(main, scope).querySelectorAll(".permission-person-label small")].map((n) => n.textContent?.trim());
   const orgNote =
-    "Personas is off for the organization, so only people with the flag on can use this. An admin can turn it on for everyone in Admin → Customize → Feature flags.";
+    "Bots is off for the organization, so only people with the flag on can use this. An admin can turn it on for everyone in Admin → Customize → Feature flags.";
   assert.deepEqual(notes("personal:tester"), ["The only owner. Make someone else an owner before changing this."]);
   assert.deepEqual(notes("personal:bo@acme.com"), [
-    "Can't use personas until an admin turns on the Personas feature flag for them in Admin → Customize → Feature flags.",
+    "Can't use bots until an admin turns on the Bots feature flag for them in Admin → Customize → Feature flags.",
   ]);
   assert.match(
     accessRow(main, "org:acme").querySelector(".permission-person-label")?.textContent?.trim() ?? "",
@@ -715,21 +757,42 @@ test("the conversation shows its persona", async () => {
   assert.equal(host.textContent?.trim(), "🧮Ada");
 });
 
-test("a persona has its own link, so /personas/<id> opens it and its page keeps the address", async () => {
-  const main = document.querySelector("main")!;
-  const { appState } = await vite.ssrLoadModule("/src/shell-state.ts");
-  const personasModule = await vite.ssrLoadModule("/src/personas.ts");
-  appState.currentView = "personas";
-  appState.mainEl = main;
-  appState.me = { user: "tester", org: "acme", companyName: "Acme" };
-  personasModule.openPersonaById("p-bo");
-  await personasModule.renderPersonasPage();
+test("opening a persona from the list pushes browser history", async () => {
+  const pushed: string[] = [];
+  const origPush = window.history.pushState.bind(window.history);
+  window.history.pushState = (s, t, url) => (pushed.push(String(url)), origPush(s, t, url));
+  try {
+    await openPersonaPage("Ada");
+    assert.deepEqual(pushed, ["/bots/p-ada"]);
+  } finally {
+    window.history.pushState = origPush;
+  }
+});
+
+test("a persona has its own link, so /bots/<id> opens it and its page keeps the address", async () => {
+  const { main } = await mountPage("p-bo");
   await settle();
   assert.equal(main.querySelector(".persona-heading")?.textContent?.trim(), "Bo");
-  assert.equal(window.location.pathname, "/personas/p-bo");
-  button(main, "Personas").click();
+  assert.equal(window.location.pathname, "/bots/p-bo");
+  button(main, "Bots").click();
   await settle();
-  assert.equal(window.location.pathname, "/personas");
+  assert.equal(window.location.pathname, "/bots");
+});
+
+test("the persona model dropdown stays working after saving and after reopening", async () => {
+  const { main } = await openPersonaPage("Ada");
+  const open = () => main.querySelector<HTMLButtonElement>(".context-model .loadout-button")!.click();
+  button(main, "Save").click();
+  await settle();
+  open();
+  assert.ok(main.querySelector(".context-model .loadout-popover"));
+  assert.equal(flash(main), "Saved.");
+  button(main, "Bots").click();
+  await settle();
+  button(main, "Edit", "Ada").click();
+  await settle();
+  open();
+  assert.ok(main.querySelector(".context-model .loadout-popover"));
 });
 
 test("New skill opens the skill editor already set to the persona", async () => {

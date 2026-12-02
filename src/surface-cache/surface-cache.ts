@@ -10,7 +10,6 @@ import type {
   SurfaceKey,
   SurfaceSource,
 } from "./types.ts";
-import { tenantTables } from "../tenants/migrations.ts";
 
 export type {
   ActiveThread,
@@ -46,139 +45,14 @@ function keyOf(key: SurfaceKey | undefined): [string, string] {
 }
 
 const MESSAGE_COLUMNS =
-  "container, ts, sub, subtype, broadcast, bot_id, author_id, author_name, text, mentions, self, bot, mentions_self, edited_at, deleted, deleted_at, handled, created_at, surface, account";
+  "container, ts, sub, subtype, broadcast, bot_id, author_id, author_name, text, mentions, self, bot, mentions_self, edited_at, deleted, deleted_at, handled, ambient_claimed, created_at, surface, account";
 
 export function createPostgresSurfaceCache(
   connectionString: string,
   opts: { liveFallback?: LiveFallback } = {},
 ): SurfaceCache {
   const orgId = configOrgId();
-  const { q, pool, close } = createPgPool(connectionString, [
-    {
-      id: "surface-cache/store/0001",
-      statements: [
-        `CREATE TABLE IF NOT EXISTS channel_messages(
-        org_id TEXT NOT NULL, container TEXT NOT NULL, ts TEXT NOT NULL,
-        sub TEXT, author_id TEXT, author_name TEXT, text TEXT NOT NULL DEFAULT '', mentions JSONB,
-        self BOOLEAN NOT NULL DEFAULT FALSE, bot BOOLEAN NOT NULL DEFAULT FALSE,
-        mentions_self BOOLEAN NOT NULL DEFAULT FALSE,
-        edited_at BIGINT, deleted BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at BIGINT NOT NULL,
-        PRIMARY KEY(org_id, container, ts)
-      )`,
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS mentions JSONB`,
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS bot BOOLEAN NOT NULL DEFAULT FALSE`,
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS mentions_self BOOLEAN NOT NULL DEFAULT FALSE`,
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS handled BOOLEAN NOT NULL DEFAULT FALSE`,
-        `CREATE INDEX IF NOT EXISTS channel_messages_by_container
-        ON channel_messages(org_id, container, ts)`,
-        `CREATE INDEX IF NOT EXISTS channel_messages_live_by_container
-        ON channel_messages(org_id, container) WHERE deleted = FALSE`,
-        `CREATE INDEX IF NOT EXISTS channel_messages_by_sub
-        ON channel_messages(org_id, container, sub, ts)`,
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS tsv tsvector
-        GENERATED ALWAYS AS (to_tsvector('english', coalesce(text, ''))) STORED`,
-        `CREATE INDEX IF NOT EXISTS channel_messages_tsv ON channel_messages USING GIN(tsv)`,
-        `CREATE TABLE IF NOT EXISTS channel_state(
-        org_id TEXT NOT NULL, container TEXT NOT NULL,
-        last_ts TEXT, oldest_ts TEXT, name TEXT, kind TEXT, members JSONB NOT NULL DEFAULT '[]'::jsonb,
-        updated_at BIGINT NOT NULL,
-        PRIMARY KEY(org_id, container)
-      )`,
-        `ALTER TABLE channel_state ADD COLUMN IF NOT EXISTS oldest_ts TEXT`,
-        `ALTER TABLE channel_state ADD COLUMN IF NOT EXISTS kind TEXT`,
-        `CREATE TABLE IF NOT EXISTS channel_files(
-        org_id TEXT NOT NULL, container TEXT NOT NULL, ts TEXT NOT NULL, file_id TEXT NOT NULL,
-        name TEXT, mimetype TEXT, created_at BIGINT NOT NULL,
-        PRIMARY KEY(org_id, container, ts, file_id)
-      )`,
-        `CREATE MATERIALIZED VIEW IF NOT EXISTS surface_active_threads AS
-        SELECT org_id, container, sub,
-               MAX(ts) AS last_ts, COUNT(*) AS message_count, MAX(created_at) AS last_activity_at
-          FROM channel_messages
-         WHERE sub IS NOT NULL AND deleted = FALSE
-         GROUP BY org_id, container, sub`,
-      ],
-    },
-    {
-      id: "surface-cache/store/0002",
-      statements: [`DROP MATERIALIZED VIEW IF EXISTS surface_active_threads`],
-    },
-    {
-      id: "surface-cache/store/0003",
-      statements: [
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS deleted_at BIGINT`,
-        `CREATE INDEX IF NOT EXISTS channel_messages_edited_by_container
-            ON channel_messages(org_id, container, edited_at) WHERE edited_at > 0`,
-        `CREATE INDEX IF NOT EXISTS channel_messages_deleted_by_container
-            ON channel_messages(org_id, container, deleted_at) WHERE deleted_at > 0`,
-      ],
-    },
-    {
-      id: "surface-cache/store/0004",
-      statements: [`ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS broadcast BOOLEAN NOT NULL DEFAULT FALSE`],
-    },
-    {
-      id: "surface-cache/store/0005",
-      statements: [`ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS subtype TEXT`],
-    },
-    {
-      id: "surface-cache/store/0006",
-      statements: [
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS bot_id TEXT`,
-        `ALTER TABLE channel_files ADD COLUMN IF NOT EXISTS title TEXT`,
-        `ALTER TABLE channel_files ADD COLUMN IF NOT EXISTS size BIGINT`,
-      ],
-    },
-    {
-      id: "surface-cache/store/0007",
-      statements: [`ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS raw JSONB`],
-    },
-    {
-      id: "surface-cache/store/0008",
-      statements: [
-        `SET LOCAL lock_timeout = '3s'`,
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS surface TEXT NOT NULL DEFAULT 'slack'`,
-        `ALTER TABLE channel_messages ADD COLUMN IF NOT EXISTS account TEXT NOT NULL DEFAULT ''`,
-        `ALTER TABLE channel_state ADD COLUMN IF NOT EXISTS surface TEXT NOT NULL DEFAULT 'slack'`,
-        `ALTER TABLE channel_state ADD COLUMN IF NOT EXISTS account TEXT NOT NULL DEFAULT ''`,
-        `ALTER TABLE channel_files ADD COLUMN IF NOT EXISTS surface TEXT NOT NULL DEFAULT 'slack'`,
-        `ALTER TABLE channel_files ADD COLUMN IF NOT EXISTS account TEXT NOT NULL DEFAULT ''`,
-      ],
-    },
-    {
-      id: "surface-cache/store/0009",
-      statements: [
-        `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS channel_messages_surface_key
-            ON channel_messages(org_id, surface, account, container, ts)`,
-        `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS channel_state_surface_key
-            ON channel_state(org_id, surface, account, container)`,
-        `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS channel_files_surface_key
-            ON channel_files(org_id, surface, account, container, ts, file_id)`,
-      ],
-    },
-    ...tenantTables("surface-cache/store/0010-tenants", [
-      {
-        table: "channel_messages",
-        primaryKey: "org_id, container, ts",
-        unique: [{ name: "channel_messages_surface_key", columns: "org_id, surface, account, container, ts" }],
-      },
-      {
-        table: "channel_state",
-        primaryKey: "org_id, container",
-        unique: [{ name: "channel_state_surface_key", columns: "org_id, surface, account, container" }],
-      },
-      {
-        table: "channel_files",
-        primaryKey: "org_id, container, ts, file_id",
-        unique: [{ name: "channel_files_surface_key", columns: "org_id, surface, account, container, ts, file_id" }],
-      },
-    ]),
-    {
-      id: "surface-cache/store/0011-source",
-      statements: [`ALTER TABLE channel_state ADD COLUMN IF NOT EXISTS source JSONB`],
-    },
-  ]);
+  const { q, pool, close } = createPgPool(connectionString);
 
   const liveFallback = opts.liveFallback;
 
@@ -204,6 +78,7 @@ export function createPostgresSurfaceCache(
       ...(r.deleted ? { deleted: true } : {}),
       ...(r.deleted_at != null ? { deletedAt: Number(r.deleted_at) } : {}),
       ...(r.handled ? { handled: true } : {}),
+      ...(r.ambient_claimed ? { ambientClaimed: true } : {}),
       ...(Array.isArray(r.files) && r.files.length ? { files: r.files as CachedMessage["files"] } : {}),
       createdAt: Number(r.created_at),
     };
@@ -220,8 +95,8 @@ export function createPostgresSurfaceCache(
           if (!e.container || !e.ts) continue;
           const [surface, account] = keyOf(e);
           const res = await client.query(
-            `INSERT INTO channel_messages(org_id, container, ts, sub, author_id, author_name, text, mentions, self, bot, mentions_self, edited_at, deleted, handled, created_at, deleted_at, broadcast, subtype, bot_id, raw, surface, account)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,COALESCE($18::boolean, FALSE),$19,$20,$21::jsonb,$22,$23)
+            `INSERT INTO channel_messages(org_id, container, ts, sub, author_id, author_name, text, mentions, self, bot, mentions_self, edited_at, deleted, handled, created_at, deleted_at, broadcast, subtype, bot_id, raw, surface, account, ambient_claimed)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,COALESCE($18::boolean, FALSE),$19,$20,$21::jsonb,$22,$23,FALSE)
              ON CONFLICT (tenant_id, org_id, surface, account, container, ts) DO UPDATE SET
                sub = CASE WHEN EXCLUDED.deleted OR channel_messages.deleted OR COALESCE(EXCLUDED.edited_at, 0) < COALESCE(channel_messages.edited_at, 0) OR NOT $17 THEN channel_messages.sub ELSE EXCLUDED.sub END,
                subtype = CASE WHEN EXCLUDED.deleted OR channel_messages.deleted OR COALESCE(EXCLUDED.edited_at, 0) < COALESCE(channel_messages.edited_at, 0) THEN channel_messages.subtype ELSE COALESCE(EXCLUDED.subtype, channel_messages.subtype) END,
@@ -335,6 +210,18 @@ export function createPostgresSurfaceCache(
          ON CONFLICT (tenant_id, org_id, surface, account, container, ts) DO UPDATE SET handled = TRUE`,
         [orgId, container, ts, Date.now(), ...keyOf(key)],
       );
+    },
+
+    async claimForAmbient(container, timestamps, key) {
+      if (!timestamps.length) return [];
+      const rows = await q(
+        `UPDATE channel_messages SET ambient_claimed = TRUE
+          WHERE org_id = $1 AND container = $2 AND surface = $3 AND account = $4
+            AND ts = ANY($5::text[]) AND NOT ambient_claimed
+          RETURNING ts`,
+        [orgId, container, ...keyOf(key), timestamps],
+      );
+      return rows.map((r) => r.ts as string);
     },
 
     async readMessages(container, opts = {}) {

@@ -144,7 +144,7 @@ function buildOrchestrator(
   return { orch, sessions, errors, config };
 }
 
-function liveTurnProbe() {
+function busyThreadProbe() {
   const busyThreads = new Set<string>();
   const runs = {
     inFlightForThread: async (threadRef: string) =>
@@ -415,14 +415,28 @@ test("planCompaction never splits a tool_call from its kept tool_result (no fabr
     mkItem(5),
   ];
   const plan = planCompaction(history, budgetWhoseKeepWindowFits(estimateHistoryTokens(history.slice(3))), 0.6)!;
+  const seqs = (xs: Item[]) => xs.map((e) => e.seq);
   assert.deepEqual(
-    plan.toSummarize.map((e) => e.seq),
-    [0, 1],
-    "the boundary tool_call is pulled back to its kept result",
+    [seqs(plan.toSummarize), seqs(plan.kept)],
+    [
+      [0, 1],
+      [2, 3, 4, 5],
+    ],
   );
+  const parallel = [
+    ...history.slice(0, 3),
+    mkItem(3, { kind: "ToolCall", callId: "c2", tool: "execute" }),
+    mkItem(4, { kind: "ToolResult", callId: "c1", tool: "execute", text: "ok1" }),
+    mkItem(5, { kind: "ToolResult", callId: "c2", tool: "execute", text: "ok2" }),
+    mkItem(6),
+  ];
+  const p = planCompaction(parallel, budgetWhoseKeepWindowFits(estimateHistoryTokens(parallel.slice(5))), 0.6)!;
   assert.deepEqual(
-    plan.kept.map((e) => e.seq),
-    [2, 3, 4, 5],
+    [seqs(p.toSummarize), seqs(p.kept)],
+    [
+      [0, 1],
+      [2, 3, 4, 5, 6],
+    ],
   );
 });
 
@@ -775,7 +789,7 @@ async function untilTrue(what: string, predicate: () => boolean, deadlineMs = 3_
 
 test("the background pass waits out another live turn rather than throwing its summary away", async () => {
   const { agent, compactCalls, open } = gatedAgent();
-  const { runs, busyThreads } = liveTurnProbe();
+  const { runs, busyThreads } = busyThreadProbe();
   const { orch, sessions } = buildOrchestrator(
     agent,
     budgetBetweenSoftAndHard(tokensOf(...msgTexts(8))),
@@ -952,7 +966,7 @@ test("a retry restores a committed runtime decision after the resumed segment cr
   assert.equal(calls, 3);
 });
 
-test("only a cron automation receives task-runtime authority and each fire starts fresh", async () => {
+test("a person's fires may switch their task runtime and each fire starts fresh", async () => {
   const base = createMockAgent();
   const active = { modelId: "claude-sonnet-5", effortLevel: "high", fastMode: false };
   const outcomes: { surface: string; ok: boolean }[] = [];
@@ -1004,9 +1018,9 @@ test("only a cron automation receives task-runtime authority and each fire start
   });
   assert.deepEqual(
     outcomes.map((x) => x.ok),
-    [true, false, true],
+    [true, true, true],
   );
-  assert.equal(resumed, 2);
+  assert.equal(resumed, 3);
 });
 
 test("cron and loop dispatch use purpose defaults while task handoffs and later fires stay isolated", async () => {
