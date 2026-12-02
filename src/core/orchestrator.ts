@@ -1095,7 +1095,6 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         .sort();
       if (otherSkillSources.length)
         systemPrompt += `\n\nAdditional skill sources: ${otherSkillSources.map(scopeLabel).join(", ")}. Use skills list/search with source to discover their authorized skills; read with the same source.`;
-      const isFinanceTurn = isFinanceCoordinator;
       const nativeSkills = filterConnectorSkills(skillSourceContext.skills, configuredProviders, appConnections);
       if (extPrompt) systemPrompt += extPrompt;
       turnContextBlocks["Skills"] = skillsIndex(nativeSkills);
