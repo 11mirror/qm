@@ -8,8 +8,12 @@ import {
 } from "../src/finny/certified-delivery.ts";
 import type { FinnyCertifiedResultRecord } from "../src/finny/certified-result.ts";
 import { parseGenerativeUISpec, renderGenerativeUI } from "../src/slack/generative-ui.ts";
-import { boundTenant } from "../src/tenants/context.ts";
+import { boundTenant, withTenant } from "../src/tenants/context.ts";
 import { TEST_TENANT } from "./support/test-tenant-id.ts";
+import { before } from "node:test";
+import { bindBootTenant } from "../src/tenants/boot.ts";
+
+before(() => bindBootTenant(async () => TEST_TENANT));
 
 const result = {
   id: "result-1",
