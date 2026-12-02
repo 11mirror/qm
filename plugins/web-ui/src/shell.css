@@ -3332,7 +3332,7 @@ qm-markdown .tok-in {
 .tool-row.tool-failed .tool-detail {
   color: color-mix(in srgb, var(--destructive) 75%, var(--background));
 }
-<<<<<<< HEAD .approval-card {
+.approval-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
