@@ -23,6 +23,7 @@ import { createFinnyToolServiceFactory, resolveFinnyFileArtifactProposal } from 
 import { reconstructFinnyParentSyscalls } from "./finny/integration-runtime.ts";
 import { createFinnyCurrentJobReader } from "./finny/runtime-reader.ts";
 import type { FinnyApprovalBridge } from "./slack/finny-approvals.ts";
+import { createFinnyOrchestratorExtension } from "./finny/orchestrator-extension.ts";
 import { createFinnyLoopExtension, type FinnyJobReader } from "../packages/finnyloop-pi/extensions/finnyloop.ts";
 import type { LoadSample } from "./sandbox/load-probe.ts";
 import type { PromptSnapshot } from "./core/orchestrator/prompt-snapshot.ts";
@@ -2562,6 +2563,9 @@ export function buildApp(
     finnyRecoverySweeper.start();
     requestRuntimeRecovery();
   }
+  const orchestratorExtensions = [
+    ...(config.finny ? [createFinnyOrchestratorExtension({ finnyTools, finnyApprovals })] : []),
+  ];
 
   const promptSnapshots = artifactMap<PromptSnapshot>("prompt_snapshots");
   const inviteMailer =
@@ -2575,6 +2579,7 @@ export function buildApp(
     sessionSyscalls,
     ...(finnyTools ? { finnyTools } : {}),
     ...(finnyApprovals ? { finnyApprovals } : {}),
+    extensions: orchestratorExtensions,
     identity,
     users,
     resolution,

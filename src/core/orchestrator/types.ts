@@ -1,4 +1,5 @@
 import type { PersonaService } from "../../personas/persona-service.ts";
+import type { OrchestratorExtension } from "./extension.ts";
 import type { UiStateStore } from "../../surfaces/ui-state.ts";
 import type { AdmittedWork } from "../../util/admitted-work.ts";
 import type { TraceCarrier } from "../../../plugins/chassis/src/error-reporting.ts";
@@ -124,6 +125,7 @@ export interface OrchestratorDeps {
   sessionSyscalls?: SessionSyscallsFactory;
   finnyTools?: FinnyToolServiceFactory;
   finnyApprovals?: FinnyApprovalBridge;
+  extensions?: readonly OrchestratorExtension[];
   files: FileArtifactStore;
   toolOutput: ToolOutputStore;
   sandbox: Sandbox;
